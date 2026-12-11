@@ -87,14 +87,17 @@ _tools_download() {
 
 # Prints the latest release tag of GitHub repo $1 (owner/name), by reading
 # where /releases/latest redirects to. Avoids the API and its rate limit.
+# Follows every redirect and uses the last one: a renamed or moved repo
+# (e.g. facebook/PathPicker -> meta/PathPicker) first redirects to its new
+# name, and only then to the release.
 _tools_latest_tag() {
   local url="${SHELLRC_GITHUB_URL}/$1/releases/latest"
   local location
 
   if command -v curl >/dev/null 2>&1; then
-    location="$(curl -fsSI "$url" | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }' | tail -1)"
+    location="$(curl -sIL "$url" | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }' | tail -1)"
   else
-    location="$(wget -S --spider --max-redirect=0 "$url" 2>&1 | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }' | tail -1)"
+    location="$(wget -S --spider "$url" 2>&1 | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }' | tail -1)"
   fi
 
   [[ "$location" == */releases/tag/* ]] || return 1

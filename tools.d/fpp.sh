@@ -2,7 +2,8 @@
 # C-f binding and the tmux-fpp plugin. Python 3 scripts, so the tag's source
 # tarball works everywhere python3 does.
 TOOL_COMMAND=fpp
-TOOL_REPO=facebook/PathPicker
+# Moved from facebook/PathPicker; the old name still redirects
+TOOL_REPO=meta/PathPicker
 # Older versions defaulted to Python 2. (The 0.9.5 release reports 0.9.2.)
 TOOL_MIN_VERSION=0.9.2
 TOOL_KIND=source
