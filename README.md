@@ -7,7 +7,7 @@ git clone https://github.com/TheDauthi/dotfiles.git ~/.shellrc/dotfiles && bash 
 
 My dotfiles should work on OSX, linux, and Cygwin.  They're based on a fairly bare-bones Debian setup, as that's what I spend most of my time inside.  On OSX, I use [brew](http://brew.sh), and as much of the GNU userland as possible.  I use zsh with oh-my-zsh, but this setup also supports bash/bash-completion if zsh is not installed. On OSX, I install the GNU toolset in place of most of the BSD ones. I test with BSD, but the GNU toolchain is more familiar to me.
 
-On OSX, install [brew](http://brew.sh) first. The install in setup.d should work, but it's not called automatically on setup in case there is an existing brew install that you don't want to overwrite.
+On macOS, install [Homebrew](https://brew.sh) yourself first; the installer never installs or upgrades it. With brew present, the installer offers the package groups (including `gnu`: coreutils, findutils, sed, grep, awk) and asks once whether the GNU tools should go ahead of the BSD ones (`SHELLRC_GNU_TOOLS` in `~/.shellrc/local.d/settings.sh`). Homebrew's environment is set up for you even if your profile doesn't run `brew shellenv`.
 
 First, we checkout the repository into .shellrc/dotfiles. Then we symlink the directories into the .shellrc directory, which is what is actually included into PATH. Most importantly, this allows another user to load the shellrc without issue, usually useful for shared settings or after a su login. The top level `.shellrc` will also have `local.d` a directory, which contain machine-specific settings.
 

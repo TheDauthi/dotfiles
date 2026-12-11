@@ -212,3 +212,24 @@ note_bash_completion() {
 }
 
 note_bash_completion
+
+# macOS still ships bash 3.2 (2007) as /bin/bash. If that's the login
+# shell, suggest zsh, the macOS default and this config's main shell. We
+# don't change shells for you.
+note_old_bash() {
+  [[ "$(uname -s)" == "Darwin" ]] || return
+
+  local login_shell
+  login_shell="$(dscl . -read "/Users/${USER}" UserShell 2>/dev/null | awk '{ print $2 }')"
+  login_shell="${login_shell:-${SHELL}}"
+  [[ "${login_shell##*/}" == "bash" ]] || return
+
+  local major
+  major="$("${login_shell}" -c 'echo "${BASH_VERSINFO[0]}"' 2>/dev/null)"
+  [[ "${major:-0}" -lt 4 ]] || return
+
+  info "Your login shell is ${login_shell}, bash ${major}.x from 2007. zsh is the macOS default"
+  info "and this config's main shell; to switch: chsh -s /bin/zsh"
+}
+
+note_old_bash
