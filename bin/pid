@@ -14,7 +14,12 @@ exit; fi
 
 if [ ! "$1" ]; then
   ps axo pid,tty,user,command
-else
-  args="$1"; shift; for arg in "$@"; do args="${args}|${arg}"; done
-  echo $(ps axo pid,tty,user,command | perl -nle"m#^\s*(\d+).*(?:$args)# && !m#.dotfiles/bin/pid# && print \$1")
+  exit
 fi
+
+# Join the names into one ERE alternation.
+pattern="$(IFS='|'; echo "$*")"
+
+# pgrep skips itself, but this script's own command line contains the
+# pattern too, so drop our PID before joining the rest onto one line.
+pgrep -f -- "$pattern" | grep -vx "$$" | paste -sd ' '
