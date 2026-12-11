@@ -9,6 +9,8 @@
 #                              (install.d/packages; default groups from
 #                              packages.list or SHELLRC_PACKAGE_GROUPS)
 #   shellrc tools              fetch any missing optional tools (tools.d)
+#   shellrc install <language> set up rbenv/pyenv/nodenv/plenv and offer to
+#                              build the latest stable version (lang.d)
 
 SHELLRC_PATH="${HOME}/.shellrc"
 DOTFILES="${SHELLRC_PATH}/dotfiles"
@@ -37,6 +39,10 @@ Commands:
                       --print only prints the command.
   tools               Fetch any missing or too-old optional tools
                       (fzf, fasd, fpp) into ~/.shellrc/opt.
+  install <language>  Set up a language's version manager (ruby: rbenv,
+                      python: pyenv, node: nodenv, perl: plenv), offer
+                      its build packages, and offer to build the latest
+                      stable version. -y builds without asking.
   help                This text
 HELP
 }
@@ -97,6 +103,10 @@ _shellrc_cmd_tools() {
   # shellcheck source=../.installer/lib/tools.lib.sh
   source "${DOTFILES}/.installer/lib/tools.lib.sh"
   process_tools install
+}
+
+_shellrc_cmd_install() {
+  exec bash "${DOTFILES}/install.d/lang" "$@"
 }
 
 command="${1:-help}"

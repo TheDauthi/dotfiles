@@ -111,6 +111,12 @@ done
 # fetch the latest release into ~/.shellrc/opt
 process_tools "${install_mode}"
 
+# Update mode: language version managers that are installed, and their
+# plugins (git pull only; building new versions stays manual)
+if [[ "${install_mode}" == "update" ]]; then
+  bash "${SCRIPT_PATH}/install.d/lang" --update
+fi
+
 # tmux plugins: clone TPM, then let TPM install the plugins listed in
 # tmuxrc/tpm.conf so it manages them from then on. Optional: tmux works
 # without them, so a missing tool or a failed clone only prints a note.

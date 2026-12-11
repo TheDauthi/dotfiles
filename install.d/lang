@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+#
+# lang: set up a language version manager (rbenv, pyenv, nodenv, plenv),
+# and optionally build the latest stable version.
+#
+# Usage: lang [-y] <language>    ruby, python, node or perl
+#        lang --update           update every installed manager and its
+#                                plugins (git pull; no builds)
+#
+# For a language, in order:
+#   1. offer its build packages (install.d/packages; default no)
+#   2. clone the manager and its plugins into ~/.<manager>, or update them
+#   3. add its default packages (gems etc.) to the manager's list
+#   4. offer to build the latest stable version and make it the global
+#      one (default no; -y says yes; without a terminal it only says how)
+#
+# New shells pick the manager up via shellrc.d/50-language-env.sh.
+# Each language is a data file in lang.d/. Needs git. Runs on bash 3.2.
+#
+# 'shellrc install <language>' runs this; 'shellrc update' runs --update.
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DOTFILES="$(cd "${SCRIPT_DIR}/.." && pwd)"
+LANG_DIR="${DOTFILES}/lang.d"
+
+# shellcheck source=../.installer/lib/logging.lib.sh
+source "${DOTFILES}/.installer/lib/logging.lib.sh"
+
+_languages() {
+  local file
+  for file in "${LANG_DIR}"/*.sh; do
+    basename "${file}" .sh
+  done | tr '\n' ' ' | sed 's/ $//'
+}
+
+_usage() {
+  sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//'
+  echo
+  echo "Languages: $(_languages)"
+}
+
+# Clone URL into DIR, or pull it if it's already there
+_clone_or_update() {
+  local dir="$1" url="$2" name="$3"
+
+  if [[ -d "${dir}/.git" ]]; then
+    if git -C "${dir}" pull -q --ff-only; then
+      success "${name}: up to date"
+    else
+      info "${name}: couldn't update (local changes?)"
+    fi
+    return
+  fi
+
+  if git clone -q "${url}" "${dir}"; then
+    success "${name}: installed"
+  else
+    info "${name}: clone failed"
+    return 1
+  fi
+}
+
+# The manager and each name=url plugin in LANGENV_PLUGINS
+_install_manager() {
+  local root="$1"
+
+  _clone_or_update "${root}" "${LANGENV_REPO}" "${LANGENV_COMMAND}" || return 1
+
+  local entry
+  for entry in ${LANGENV_PLUGINS}; do
+    _clone_or_update "${root}/plugins/${entry%%=*}" "${entry#*=}" "${entry%%=*}"
+  done
+}
+
+# Make sure each default package is listed in the manager's defaults file
+_add_default_packages() {
+  local root="$1"
+  [[ -n "${LANGENV_DEFAULT_PACKAGES}" ]] || return
+
+  local file="${root}/${LANGENV_DEFAULT_PACKAGES_FILE}" package
+  touch "${file}"
+  for package in ${LANGENV_DEFAULT_PACKAGES}; do
+    grep -qx "${package}" "${file}" || echo "${package}" >> "${file}"
+  done
+  success "Default packages in ${file}: ${LANGENV_DEFAULT_PACKAGES}"
+}
+
+# Offer to build the latest stable version and make it the global one
+_offer_build() {
+  local command="$1"
+
+  local version
+  version="$(langenv_latest "${command}")"
+  if [[ -z "${version}" ]]; then
+    info "Couldn't work out the latest ${LANGENV_NAME} version; see: ${LANGENV_COMMAND} install -l"
+    return
+  fi
+
+  if "${command}" versions --bare 2>/dev/null | grep -qx "${version}"; then
+    success "${LANGENV_NAME} ${version} (latest stable) is already installed"
+    return
+  fi
+
+  local steps="${LANGENV_COMMAND} install ${version} && ${LANGENV_COMMAND} global ${version}"
+
+  if [[ "${assume_yes}" != "true" ]]; then
+    if [[ ! -t 0 ]]; then
+      info "To build ${LANGENV_NAME} ${version} and make it global: ${steps}"
+      return
+    fi
+    local answer
+    user "Build ${LANGENV_NAME} ${version} (latest stable) and make it the global version? [y/N]"
+    read -r answer
+    if [[ "${answer}" != [Yy]* ]]; then
+      info "Skipped. Later: ${steps}"
+      return
+    fi
+  fi
+
+  if "${command}" install "${version}" && "${command}" global "${version}"; then
+    success "${LANGENV_NAME} ${version} is the global version"
+  else
+    info "Building ${LANGENV_NAME} ${version} failed; the output above says why (often a missing build package)"
+  fi
+}
+
+_setup_language() {
+  local language="$1"
+  local file="${LANG_DIR}/${language}.sh"
+  [[ -f "${file}" ]] || fail "Unknown language: ${language} (languages: $(_languages))"
+
+  # shellcheck source=/dev/null
+  source "${file}"
+  local root="${HOME}/.${LANGENV_COMMAND}"
+
+  if [[ -n "${LANGENV_PACKAGE_GROUPS}" ]]; then
+    # shellcheck disable=SC2086
+    bash "${SCRIPT_DIR}/packages" ${LANGENV_PACKAGE_GROUPS}
+  fi
+
+  _install_manager "${root}" || fail "Couldn't install ${LANGENV_COMMAND}"
+  _add_default_packages "${root}"
+
+  # Use the manager we just installed, with its plugins
+  export PATH="${root}/bin:${PATH}"
+  _offer_build "${root}/bin/${LANGENV_COMMAND}"
+
+  info "New shells set up ${LANGENV_COMMAND} automatically. In this one: eval \"\$(${LANGENV_COMMAND} init -)\""
+}
+
+# Update every manager that's installed; each language in a subshell so
+# their settings can't leak into each other
+_update_all() {
+  local file
+  for file in "${LANG_DIR}"/*.sh; do
+    (
+      # shellcheck source=/dev/null
+      source "${file}"
+      root="${HOME}/.${LANGENV_COMMAND}"
+      [[ -d "${root}" ]] || exit 0
+      _install_manager "${root}"
+    )
+  done
+}
+
+###
+# Main
+
+command -v git >/dev/null 2>&1 || fail "lang needs git"
+
+assume_yes="false"
+language=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -y|--yes)  assume_yes="true" ;;
+    --update)  _update_all; exit 0 ;;
+    -h|--help) _usage; exit 0 ;;
+    -*)        fail "Unknown option: $1 (see --help)" ;;
+    *)         language="$1" ;;
+  esac
+  shift
+done
+
+[[ -n "${language}" ]] || { _usage; exit 1; }
+_setup_language "${language}"
