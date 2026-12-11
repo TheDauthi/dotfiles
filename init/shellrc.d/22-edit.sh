@@ -6,7 +6,8 @@
 #   1. SHELLRC_EDITOR, if set (e.g. in local.d), used as is
 #   2. Inside VS Code's terminal (also Remote-SSH and forks like Cursor):
 #      that editor, since that's where you're working
-#   3. With a display: GUI text editors, then GUI IDEs; on macOS, then
+#   3. With a display, and not over SSH (even with X11 forwarding): GUI
+#      text editors, then GUI IDEs; on macOS, then
 #      'open -t' (the default text editor)
 #   4. Terminal: $VISUAL, $EDITOR, then nvim, vim, vi, nano, ed
 #
@@ -27,11 +28,14 @@ _edit_first() {
   return 1
 }
 
-# True if GUI editors can show up here: macOS when not over SSH, WSL (its
-# editors open on the Windows side), or a Linux/BSD session with a display.
+# True if GUI editors can show up here: never over SSH (with X11 forwarding
+# DISPLAY is set, but a GUI editor across the tunnel is slow; a terminal
+# editor is nicer). Otherwise macOS, WSL (its editors open on the Windows
+# side), or a Linux/BSD session with a display.
 _edit_has_display() {
+  [ -z "$SSH_CONNECTION" ] || return 1
   case "$(uname -s)" in
-    Darwin) [ -z "$SSH_CONNECTION" ]; return ;;
+    Darwin) return 0 ;;
   esac
   case "$(uname -r)" in
     *[Mm]icrosoft*) return 0 ;;
