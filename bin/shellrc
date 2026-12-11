@@ -16,6 +16,11 @@ DOTFILES="${SHELLRC_PATH}/dotfiles"
 # shellcheck source=../.installer/lib/logging.lib.sh
 source "${DOTFILES}/.installer/lib/logging.lib.sh"
 
+# Machine settings (SHELLRC_* switches), so subcommands honour them
+SETTINGS_FILE="${SHELLRC_PATH}/local.d/settings.sh"
+# shellcheck source=/dev/null
+[[ -f "${SETTINGS_FILE}" ]] && source "${SETTINGS_FILE}"
+
 _shellrc_cmd_help() {
   cat <<HELP
 Usage: shellrc <command>
@@ -85,7 +90,7 @@ _shellrc_cmd_update() {
 }
 
 _shellrc_cmd_packages() {
-  exec bash "${DOTFILES}/install.d/packages" "$@"
+  SHELLRC_PACKAGE_GROUPS="${SHELLRC_PACKAGE_GROUPS-}" exec bash "${DOTFILES}/install.d/packages" "$@"
 }
 
 _shellrc_cmd_tools() {

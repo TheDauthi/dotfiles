@@ -176,6 +176,17 @@ _load_environment_init() {
   fi
 }
 
+###
+# Machine settings (the SHELLRC_* switches) live in local.d/settings.sh.
+# They're loaded first, so every later step sees them; the normal local.d
+# pass loads the file again later, which is harmless (it only sets
+# variables).
+_load_settings() {
+  local _settings="${HOME}/.shellrc/local.d/settings.sh"
+  [ -f "${_settings}" ] && source "${_settings}"
+  return 0
+}
+
 # Use declare, as "type" is slow in cygwin
 __is_callable() {
 	declare -Ff "$1" > /dev/null; 
@@ -188,6 +199,7 @@ __is_callable() {
 
 if ! __is_callable _init_shellrc ; then
   _init_shellrc() {
+    _load_settings
     _detect_platform
 
     _load_shell_init

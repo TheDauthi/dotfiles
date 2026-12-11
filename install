@@ -28,6 +28,28 @@ done
 
 mkdir -p "${SHELLRC_PATH}/local.d" "${HOME}/bin"
 
+# Machine settings: create a commented template once, then read it so the
+# installer honours the same switches as the shell (e.g. package groups).
+SETTINGS_FILE="${SHELLRC_PATH}/local.d/settings.sh"
+if [[ ! -e "${SETTINGS_FILE}" ]]; then
+  cat > "${SETTINGS_FILE}" <<'SETTINGS'
+# Machine settings for ~/.shellrc. Loaded before anything else, so every
+# part of the config sees them. Uncomment and change what you need.
+
+# SHELLRC_TMUX_ATTACH=1           attach new interactive shells to tmux (0: off)
+# SHELLRC_TMUX_MODE=grouped       tmux sessions: grouped (each terminal its own
+#                                 view) or shared (all terminals mirror one)
+# SHELLRC_EDITOR=                 force the editor 'edit' uses, e.g. "vim"
+# SHELLRC_PACKAGE_GROUPS=         package groups offered by install/update;
+#                                 default: the 'default' line of
+#                                 install.d/packages.list
+# SHELLRC_GNU_TOOLS=1             macOS: GNU tools ahead of BSD ones (0: off)
+SETTINGS
+  success "Created ${SETTINGS_FILE}"
+fi
+# shellcheck source=/dev/null
+source "${SETTINGS_FILE}"
+
 cd "${SHELLRC_PATH}" || fail "Cannot cd to ${SHELLRC_PATH}"
 
 link_file "dotfiles/bin" "bin"
@@ -151,7 +173,9 @@ link_batcat
 # prints the command; so does a run without a terminal (curl | bash).
 packages_args=()
 [[ "${TOOLS_ASSUME_YES}" == "true" ]] && packages_args=(--print)
-bash "${SCRIPT_PATH}/install.d/packages" "${packages_args[@]}"
+# settings.sh sets plain variables; hand the one packages needs to it
+SHELLRC_PACKAGE_GROUPS="${SHELLRC_PACKAGE_GROUPS-}" \
+  bash "${SCRIPT_PATH}/install.d/packages" "${packages_args[@]}"
 
 # bash-completion is never installed for you, but bash users should know
 # what they're missing.

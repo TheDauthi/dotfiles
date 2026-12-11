@@ -2,7 +2,8 @@ shellrc startup order
 
 Each interactive shell (.bashrc / .zshrc) runs these in order:
 
-1. `init/init` — bootstrap: platform detection, PATH helpers, then
+1. `init/init` — bootstrap: machine settings (`local.d/settings.sh`),
+   platform detection, PATH helpers, then
    `shell.conf.d/init.<shell>` and `init.d/`. Must be sourced from your
    shell's startup file.
 2. `shellrc.d/` — the main config, loaded for every shell.
@@ -37,8 +38,12 @@ Cygwin for replacing slow functions with faster ones.
 
 ## local.d
 
-Machine-specific settings, loaded after platform.d so they win. Settings that
-login.d reads (e.g. `SHELLRC_TMUX_ATTACH`, `SHELLRC_TMUX_MODE`) go here.
+Machine-specific config, loaded after platform.d so it wins.
+
+`local.d/settings.sh` is special: it holds the `SHELLRC_*` switches
+(tmux attach and mode, editor, package groups, GNU tools on macOS) and is
+also loaded first of all by init/init, so even the earliest steps see them.
+The installer creates a commented template and reads it too.
 
 ## login.d
 
