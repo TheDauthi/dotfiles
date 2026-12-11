@@ -15,6 +15,8 @@
 # main:   what this config uses, plus a few small everyday tools
 # admin:  sysadmin tools; situational.
 # legacy: things still in use that should eventually be replaced.
+# gnu:    macOS only: GNU coreutils, findutils, sed, grep and awk, which
+#         init.d/01-gnu-tools.sh puts ahead of the BSD versions.
 # build:  compilers for rbenv/plenv/pyenv/nodenv (setup.d); not offered yet.
 #
 # bash-completion is deliberately not here: it's loaded when present, and
@@ -24,7 +26,7 @@
 # SHELLRC_PACKAGE_GROUPS says otherwise (e.g. in local.d). For now this
 # matches what the old Debian list installed; the plan is to narrow it to
 # main later, which is a change to this one line.
-default   main admin legacy
+default   main admin legacy gnu
 
 # group   command                   apt                 dnf                   brew
 main      tmux                      tmux                tmux                  tmux
@@ -54,6 +56,14 @@ admin     getfattr                  attr                attr                  -
 legacy    peco                      peco                peco                  peco
 legacy    fdupes                    fdupes              fdupes                fdupes
 legacy    mc                        mc                  mc                    midnight-commander
+
+# Homebrew installs these with a g prefix (gls, gsed...); the unprefixed
+# names come from their gnubin directories
+gnu       gls                       -                   -                     coreutils
+gnu       gfind                     -                   -                     findutils
+gnu       gsed                      -                   -                     gnu-sed
+gnu       ggrep                     -                   -                     grep
+gnu       gawk                      -                   -                     gawk
 
 build     gcc|cc                    build-essential     gcc,gcc-c++,make      -
 build     autoconf                  autoconf            autoconf              autoconf
