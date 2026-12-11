@@ -6,6 +6,9 @@ SCRIPT_PATH="$(cd "$(dirname "$0")" && pwd)"
 source "${SCRIPT_PATH}/.installer/lib/path.lib.sh"
 source "${SCRIPT_PATH}/.installer/lib/logging.lib.sh"
 source "${SCRIPT_PATH}/.installer/lib/install.lib.sh"
+source "${SCRIPT_PATH}/.installer/lib/platform.lib.sh"
+source "${SCRIPT_PATH}/.installer/lib/tmux.lib.sh"
+source "${SCRIPT_PATH}/.installer/lib/zsh.lib.sh"
 
 # The shell startup files hardcode ~/.shellrc, so the install location is fixed.
 SHELLRC_PATH="${HOME}/.shellrc"
@@ -56,23 +59,6 @@ SETTINGS
 fi
 # shellcheck source=/dev/null
 source "${SETTINGS_FILE}"
-
-# macOS: ask once whether Homebrew's GNU tools should go ahead of the BSD
-# ones, and record the answer in settings.sh. No terminal (curl | bash):
-# don't ask; the default (yes) applies.
-ask_gnu_tools() {
-  [[ "$(uname -s)" == "Darwin" ]] || return
-  grep -q '^[[:space:]]*SHELLRC_GNU_TOOLS=' "${SETTINGS_FILE}" && return
-  [[ -t 0 ]] || return
-
-  local answer value=1
-  user "macOS: put Homebrew's GNU tools (ls, find, sed, grep, awk...) ahead of the BSD ones? [Y/n]"
-  read -r answer
-  [[ "${answer}" == [Nn]* ]] && value=0
-
-  echo "SHELLRC_GNU_TOOLS=${value}" >> "${SETTINGS_FILE}"
-  success "Saved SHELLRC_GNU_TOOLS=${value} in ${SETTINGS_FILE}"
-}
 
 [[ "$minimal" == true ]] || ask_gnu_tools
 
@@ -130,58 +116,6 @@ if [[ "${install_mode}" == "update" ]]; then
   bash "${SCRIPT_PATH}/install.d/lang" --update
 fi
 
-# tmux plugins: clone TPM, then let TPM install the plugins listed in
-# tmuxrc/tpm.conf so it manages them from then on. Optional: tmux works
-# without them, so a missing tool or a failed clone only prints a note.
-install_tmux_plugins() {
-  local tpm_dir="${SHELLRC_PATH}/tmux/plugins/tpm"
-
-  if ! command -v tmux >/dev/null 2>&1; then
-    info "tmux not found; skipping tmux plugins"
-    return
-  fi
-
-  # $2+0 turns "3.5a" into 3.5
-  if tmux -V | awk '{exit !($2+0 < 3.1)}'; then
-    info "$(tmux -V): using the reduced config (3.1+ extras are off)"
-  fi
-
-  if ! command -v git >/dev/null 2>&1; then
-    info "git not found; skipping tmux plugins"
-    return
-  fi
-
-  if [[ ! -d "${tpm_dir}" ]]; then
-    if ! git clone -q https://github.com/tmux-plugins/tpm "${tpm_dir}"; then
-      info "Couldn't clone TPM; skipping tmux plugins"
-      return
-    fi
-  fi
-
-  # A private tmux socket dir, so TPM reads our freshly linked config rather
-  # than whatever tmux server the user already has running.
-  local socket_dir
-  socket_dir="$(mktemp -d)"
-
-  if env -u TMUX TMUX_TMPDIR="${socket_dir}" "${tpm_dir}/bin/install_plugins" >/dev/null; then
-    success "tmux plugins installed"
-  else
-    info "TPM couldn't install every plugin; press prefix + I inside tmux to retry"
-  fi
-
-  # Update mode: TPM itself, then every plugin
-  if [[ "${install_mode}" == "update" ]]; then
-    git -C "${tpm_dir}" pull -q --ff-only || info "Couldn't update TPM"
-    if env -u TMUX TMUX_TMPDIR="${socket_dir}" "${tpm_dir}/bin/update_plugins" all >/dev/null; then
-      success "tmux plugins updated"
-    else
-      info "TPM couldn't update every plugin; press prefix + U inside tmux to retry"
-    fi
-  fi
-
-  rm -rf "${socket_dir}"
-}
-
 install_tmux_plugins
 
 # Debian and Ubuntu install bat as "batcat". Link it as bat in
@@ -232,58 +166,6 @@ note_bash_completion() {
 
 note_bash_completion
 
-# zsh works without oh-my-zsh, but it's nicer with it. zshrc finds it in
-# ~/.oh-my-zsh. At a terminal (and without -y), offer to clone it; a "no"
-# is saved in settings.sh so it isn't asked again. Otherwise just show how.
-offer_oh_my_zsh() {
-  command -v zsh >/dev/null 2>&1 || return
-  [[ -n "${ZSH:-}" && -e "${ZSH}/oh-my-zsh.sh" ]] && return
-  [[ -e "${HOME}/.oh-my-zsh/oh-my-zsh.sh" || -e "${SHELLRC_PATH}/oh-my-zsh/oh-my-zsh.sh" ]] && return
-  [[ "${SHELLRC_OFFER_OMZ:-1}" == "0" ]] && return
-
-  local url="https://github.com/ohmyzsh/ohmyzsh.git"
-
-  if [[ ! -t 0 || "${TOOLS_ASSUME_YES:-}" == "true" ]] || ! command -v git >/dev/null 2>&1; then
-    info "zsh is installed but oh-my-zsh isn't. Everything works without it; to add it:"
-    info "  git clone ${url} ~/.oh-my-zsh"
-    return
-  fi
-
-  local answer
-  user "zsh: install oh-my-zsh into ~/.oh-my-zsh? (works without it) [Y/n]"
-  read -r answer
-  if [[ "${answer}" == [Nn]* ]]; then
-    echo "SHELLRC_OFFER_OMZ=0" >> "${SETTINGS_FILE}"
-    success "Not asking again (SHELLRC_OFFER_OMZ=0 in ${SETTINGS_FILE})"
-    return
-  fi
-
-  if git clone -q --depth 1 "${url}" "${HOME}/.oh-my-zsh"; then
-    success "Installed oh-my-zsh; new zsh shells will use it"
-  else
-    info "Couldn't clone oh-my-zsh; to try again: git clone ${url} ~/.oh-my-zsh"
-  fi
-}
-
 offer_oh_my_zsh
-
-# macOS still ships bash 3.2 (2007) as /bin/bash. If that's the login
-# shell, suggest zsh, the macOS default and this config's main shell. We
-# don't change shells for you.
-note_old_bash() {
-  [[ "$(uname -s)" == "Darwin" ]] || return
-
-  local login_shell
-  login_shell="$(dscl . -read "/Users/${USER}" UserShell 2>/dev/null | awk '{ print $2 }')"
-  login_shell="${login_shell:-${SHELL}}"
-  [[ "${login_shell##*/}" == "bash" ]] || return
-
-  local major
-  major="$("${login_shell}" -c 'echo "${BASH_VERSINFO[0]}"' 2>/dev/null)"
-  [[ "${major:-0}" -lt 4 ]] || return
-
-  info "Your login shell is ${login_shell}, bash ${major}.x from 2007. zsh is the macOS default"
-  info "and this config's main shell; to switch: chsh -s /bin/zsh"
-}
 
 note_old_bash
