@@ -2,8 +2,17 @@
 
 source $HOME/.shellrc/init
 
-# Path to your oh-my-zsh installation.
-export ZSH=~/.shellrc/oh-my-zsh
+# oh-my-zsh is optional: used when installed, everything works without it.
+# Looked for in $ZSH, then its usual place, then the old ~/.shellrc one.
+if [ -z "$ZSH" ]; then
+  for _omz in ~/.oh-my-zsh ~/.shellrc/oh-my-zsh; do
+    [ -e "$_omz/oh-my-zsh.sh" ] && { export ZSH="$_omz"; break; }
+  done
+  unset _omz
+fi
+
+# Theme: none by default, so shellrc's own prompt (shellrc.d/90-prompt.zsh)
+# is used. Set ZSH_THEME in local.d/settings.sh to use an oh-my-zsh theme.
 
 # Uncomment the following line to use case-sensitive completion.
 # CASE_SENSITIVE="true"
@@ -44,14 +53,16 @@ DISABLE_UNTRACKED_FILES_DIRTY="true"
 # Add wisely, as too many plugins slow down shell startup.
 # fasd is set up by init.d/82-fasd-init.sh; oh-my-zsh's fasd plugin would
 # set it up a second time and add aliases (v, o, j) that clash with ours
-plugins=(git sublime dircycle)
+# Set SHELLRC_OMZ_PLUGINS="..." in local.d/settings.sh to choose your own
+# (a plain string: settings.sh is read by sh and bash too).
+plugins=(${=SHELLRC_OMZ_PLUGINS:-git sublime dircycle})
 
 
 # User configuration
 # export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 # export MANPATH="/usr/local/man:$MANPATH"
 
-if [ -e "$ZSH/oh-my-zsh.sh" ]; then
+if [ -n "$ZSH" ] && [ -e "$ZSH/oh-my-zsh.sh" ]; then
   source $ZSH/oh-my-zsh.sh
 fi
 

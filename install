@@ -44,6 +44,10 @@ if [[ ! -e "${SETTINGS_FILE}" ]]; then
 #                                 default: the 'default' line of
 #                                 install.d/packages.list
 # SHELLRC_GNU_TOOLS=1             macOS: GNU tools ahead of BSD ones (0: off)
+# ZSH_THEME=                      zsh with oh-my-zsh: use this theme instead of
+#                                 shellrc's prompt, e.g. "robbyrussell"
+# SHELLRC_OMZ_PLUGINS="git sublime dircycle"
+#                                 zsh with oh-my-zsh: plugins to load
 SETTINGS
   success "Created ${SETTINGS_FILE}"
 fi
@@ -230,6 +234,19 @@ note_bash_completion() {
 }
 
 note_bash_completion
+
+# zsh works without oh-my-zsh, but it's nicer with it. Never installed for
+# you; zshrc finds it in ~/.oh-my-zsh.
+note_oh_my_zsh() {
+  command -v zsh >/dev/null 2>&1 || return
+  [[ -n "${ZSH:-}" && -e "${ZSH}/oh-my-zsh.sh" ]] && return
+  [[ -e "${HOME}/.oh-my-zsh/oh-my-zsh.sh" || -e "${SHELLRC_PATH}/oh-my-zsh/oh-my-zsh.sh" ]] && return
+
+  info "zsh is installed but oh-my-zsh isn't. Everything works without it; to add it:"
+  info "  git clone https://github.com/ohmyzsh/ohmyzsh.git ~/.oh-my-zsh"
+}
+
+note_oh_my_zsh
 
 # macOS still ships bash 3.2 (2007) as /bin/bash. If that's the login
 # shell, suggest zsh, the macOS default and this config's main shell. We
