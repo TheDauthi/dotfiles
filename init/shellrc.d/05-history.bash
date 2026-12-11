@@ -5,9 +5,9 @@
 shopt -s histappend
 
 # for setting history length see HISTSIZE and HISTFILESIZE in bash(1)
-HISTSIZE=10000
-HISTFILESIZE=20000
+export HISTSIZE=32768
+export HISTFILESIZE=$HISTSIZE
 
-HISTCONTROL="erasedups:ignoreboth"
+export HISTCONTROL="erasedups:ignoreboth"
 # This will save the history after each command
 PROMPT_COMMAND="history -a;$PROMPT_COMMAND"
