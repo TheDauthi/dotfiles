@@ -26,7 +26,9 @@ _fzf_popup() {
 
 alias ft="_fzf_popup"
 
-export FZF_CTRL_T_OPTS="--preview '(highlight -O ansi -l {} 2> /dev/null || cat {} || tree -C {}) 2> /dev/null | head -200'"
+# CTRL-T preview: bat if present (Debian's batcat is linked as bat by the
+# installer), then highlight, then plain cat; directories fall through to tree.
+export FZF_CTRL_T_OPTS="--preview '(bat --color=always --style=plain --line-range=:200 {} 2> /dev/null || highlight -O ansi -l {} 2> /dev/null || cat {} || tree -C {}) 2> /dev/null | head -200'"
 
 
 # Modified version where you can press
