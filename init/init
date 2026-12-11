@@ -117,15 +117,14 @@ _detect_platform() {
   
   local _uname=$(uname  | tr '[A-Z]' '[a-z]')
 
-  if [[ "${_uname}" =~ 'linux' ]]; then
-    _PLATFORM='linux'
-  elif [[ "${_uname}" =~ '^darwin' ]]; then
-    _PLATFORM='darwin'
-  elif [[ "${_uname}" =~ 'bsd' ]]; then
-    _PLATFORM='bsd'
-  elif [[ "${_uname}" =~ 'cygwin' ]]; then
-    _PLATFORM='cygwin'
-  fi
+  # case, not [[ =~ ]]: bash treats a quoted regex as a literal string,
+  # so '^darwin' never matched there and macOS went undetected in bash.
+  case "${_uname}" in
+    *linux*)  _PLATFORM='linux' ;;
+    darwin*)  _PLATFORM='darwin' ;;
+    *bsd*)    _PLATFORM='bsd' ;;
+    *cygwin*) _PLATFORM='cygwin' ;;
+  esac
 
   if [[ -f /etc/debian_version ]]; then
     _RELEASE='debian'
