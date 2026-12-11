@@ -74,6 +74,8 @@ _link_file() {
   [s]kip, [S]kip all, [o]verwrite, [O]verwrite all, [b]ackup, [B]ackup all?"
 
   read -n 1 action
+  # A one-key answer doesn't echo a newline; end the prompt line ourselves
+  echo
 
   case "$action" in
     o )

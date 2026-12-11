@@ -2,8 +2,9 @@ info () {
   printf "\r  [ \033[00;34m..\033[0m ] $1\n"
 }
 
+# A question: no newline, so the answer is typed on the same line
 user () {
-  printf "\r  [ \033[0;33m??\033[0m ] $1\n"
+  printf "\r  [ \033[0;33m??\033[0m ] $1 "
 }
 
 success () {
