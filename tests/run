@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Run local smoke tests without modifying the real home directory.
+set -eu
+
+repository_path="$(cd "$(dirname "$0")/.." && pwd)"
+test_root="$(mktemp -d)"
+trap 'rm -rf -- "$test_root"' EXIT
+export HOME="$test_root/home"
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+unset BASH_ENV ENV ZDOTDIR TMUX STY ZSH CDPATH
+export LC_ALL=C
+export SHELLRC_TMUX_ATTACH=0 LC_SHELLRC_TMUX_ATTACH=0
+mkdir -p "$HOME/.shellrc/dotfiles"
+# Copy the working tree, not HEAD, so uncommitted changes are tested.
+(cd "$repository_path" && tar --exclude=.git -cf - .) | (cd "$HOME/.shellrc/dotfiles" && tar -xf -)
+cd "$HOME/.shellrc/dotfiles"
+
+fail() {
+  printf 'FAIL: %s\n' "$*" >&2
+  exit 1
+}
+
+assert_link() {
+  [[ -L "$1" && -e "$1" ]] || fail "Missing or broken link: $1"
+}
+
+check_links() {
+  local entry
+  for entry in bin init init.d login.d platform.d shell.conf.d shellrc.d; do
+    assert_link "$HOME/.shellrc/$entry"
+  done
+  for entry in .bashrc .bash_profile .zshrc .vimrc .tmux.conf .tmuxrc; do
+    assert_link "$HOME/$entry"
+  done
+  [[ -f "$HOME/.shellrc/local.d/settings.sh" ]] || fail "Missing settings"
+  [[ ! -e "$HOME/.oh-my-zsh" ]] || fail "Unexpected oh-my-zsh installation"
+  [[ ! -e "$HOME/.gitconfig" ]] || fail "Unexpected Git configuration"
+}
+
+bash install --minimal </dev/null
+check_links
+printf 'PASS: minimal installation\n'
+
+printf '\n# smoke-test marker\n' >> "$HOME/.shellrc/local.d/settings.sh"
+cp "$HOME/.shellrc/local.d/settings.sh" "$test_root/settings.original"
+bash install --minimal </dev/null
+check_links
+cmp "$test_root/settings.original" "$HOME/.shellrc/local.d/settings.sh" || fail "Settings changed"
+printf 'PASS: repeated installation\n'
+
+rm "$HOME/.vimrc"
+printf 'existing configuration\n' > "$HOME/.vimrc"
+bash install --minimal </dev/null
+[[ ! -L "$HOME/.vimrc" ]] || fail "Existing configuration overwritten"
+[[ "$(cat "$HOME/.vimrc")" == "existing configuration" ]] || fail "Existing configuration modified"
+printf 'PASS: unattended conflict preservation\n'
+
+# Run an interactive shell without a terminal; auto-attach is disabled too.
+for shell in bash zsh; do
+  if ! command -v "$shell" >/dev/null 2>&1; then
+    printf 'SKIP: %s not installed\n' "$shell"
+    continue
+  fi
+  if ! "$shell" -ic 'command -v pathprepend >/dev/null && command -v _load_shellrc_path >/dev/null && printf "SHELLRC_SMOKE_OK\\n"' </dev/null >"$test_root/$shell.log" 2>&1; then
+    cat "$test_root/$shell.log"
+    fail "$shell startup failed"
+  fi
+  grep -qx SHELLRC_SMOKE_OK "$test_root/$shell.log" || fail "$shell did not reach smoke marker"
+  printf 'PASS: %s interactive startup\n' "$shell"
+  cat "$test_root/$shell.log"
+done
+printf 'Smoke tests passed.\n'
