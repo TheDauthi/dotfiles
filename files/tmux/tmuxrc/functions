@@ -76,12 +76,12 @@ _edit_printscreen() {
   local PRINTSCREEN_EDITOR="${EDITOR:-vi}"
 
   if [ ! -z "$PANE" ]; then
-    tmux capture-pane -t "$pane" -S -32768 -p >"${BUFFER_TEMPFILE}"
+    tmux capture-pane -t "$PANE" -S -32768 -p >"${BUFFER_TEMPFILE}"
   else
     tmux capture-pane -S -32768 -p >"${BUFFER_TEMPFILE}"
   fi
 
-  tmux display "$buffer_tempfile"
+  tmux display "$BUFFER_TEMPFILE"
 
   tmux new-window -n "PRINTSCREEN" "${PRINTSCREEN_EDITOR} ${BUFFER_TEMPFILE}; rm ${BUFFER_TEMPFILE}"
 }
