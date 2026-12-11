@@ -50,6 +50,25 @@ fi
 # shellcheck source=/dev/null
 source "${SETTINGS_FILE}"
 
+# macOS: ask once whether Homebrew's GNU tools should go ahead of the BSD
+# ones, and record the answer in settings.sh. No terminal (curl | bash):
+# don't ask; the default (yes) applies.
+ask_gnu_tools() {
+  [[ "$(uname -s)" == "Darwin" ]] || return
+  grep -q '^[[:space:]]*SHELLRC_GNU_TOOLS=' "${SETTINGS_FILE}" && return
+  [[ -t 0 ]] || return
+
+  local answer value=1
+  user "macOS: put Homebrew's GNU tools (ls, find, sed, grep, awk...) ahead of the BSD ones? [Y/n]"
+  read -r answer
+  [[ "${answer}" == [Nn]* ]] && value=0
+
+  echo "SHELLRC_GNU_TOOLS=${value}" >> "${SETTINGS_FILE}"
+  success "Saved SHELLRC_GNU_TOOLS=${value} in ${SETTINGS_FILE}"
+}
+
+ask_gnu_tools
+
 cd "${SHELLRC_PATH}" || fail "Cannot cd to ${SHELLRC_PATH}"
 
 link_file "dotfiles/bin" "bin"
