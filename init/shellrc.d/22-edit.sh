@@ -11,7 +11,8 @@
 #   4. Terminal: $VISUAL, $EDITOR, then nvim, vim, vi, nano, ed
 #
 # If neither VISUAL nor EDITOR is set, VISUAL is set to the chosen editor in
-# its blocking form (e.g. "subl -w"), so git and friends wait for it.
+# its blocking form (e.g. "subl -w"), so git and friends wait for it. EDITOR,
+# if unset, gets a terminal editor (nvim, vim, vi, nano).
 #
 # Plain sh compatible: lists are argument lists, not arrays.
 
@@ -103,6 +104,14 @@ if [ -n "$_edit_command" ] && [ -z "$VISUAL" ] && [ -z "$EDITOR" ]; then
   esac
 fi
 unset _edit_wait _edit_kind _edit_candidate
+
+# EDITOR, if unset: a terminal editor, since programs that use EDITOR
+# (rather than VISUAL) generally expect one. Set after the VISUAL check
+# above, which only applies when neither was set by you.
+if [ -z "$EDITOR" ]; then
+  _edit_terminal="$(_edit_first nvim vim vi nano)" && export EDITOR="$_edit_terminal"
+  unset _edit_terminal
+fi
 
 edit() {
   if [ -z "$_edit_command" ]; then

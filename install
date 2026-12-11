@@ -70,21 +70,17 @@ ask_gnu_tools() {
 
 ask_gnu_tools
 
-# Offer the git defaults that used to be setup.d/git.sh, once. Only keys
-# that aren't set yet are written; a "no" is recorded in settings.sh so
-# it isn't asked again. No terminal: not asked.
+# Offer git's LF line endings (core.eol), once, if not set yet. The
+# editor is left to EDITOR/VISUAL (shellrc.d/22-edit.sh). A "no" is
+# recorded in settings.sh so it isn't asked again. No terminal: not asked.
 offer_git_defaults() {
   command -v git >/dev/null 2>&1 || return
   [[ -t 0 ]] || return
   grep -q '^[[:space:]]*SHELLRC_GIT_DEFAULTS=' "${SETTINGS_FILE}" && return
-
-  local editor eol
-  editor="$(git config --global core.editor)"
-  eol="$(git config --global core.eol)"
-  [[ -z "${editor}" || -z "${eol}" ]] || return
+  [[ -z "$(git config --global core.eol)" ]] || return
 
   local answer
-  user "Set git's editor to vim (starting in insert mode) and line endings to LF, where not already set? [y/N]"
+  user "Set git's line endings to LF (core.eol=lf)? [y/N]"
   read -r answer
   if [[ "${answer}" != [Yy]* ]]; then
     echo "SHELLRC_GIT_DEFAULTS=0" >> "${SETTINGS_FILE}"
@@ -92,9 +88,8 @@ offer_git_defaults() {
     return
   fi
 
-  [[ -n "${editor}" ]] || git config --global core.editor "vim -c 'startinsert'"
-  [[ -n "${eol}" ]] || git config --global core.eol lf
-  success "git defaults set"
+  git config --global core.eol lf
+  success "git core.eol set to lf"
 }
 
 offer_git_defaults
