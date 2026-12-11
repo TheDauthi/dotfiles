@@ -312,6 +312,13 @@ _tools_process() {
     return
   fi
 
+  # A tool can say it can't run here (e.g. a missing interpreter)
+  local unusable
+  if declare -F tool_requirements >/dev/null && ! unusable="$(tool_requirements)"; then
+    info "${TOOL_COMMAND}: ${unusable}; skipping"
+    return
+  fi
+
   if ! _tools_have_downloader; then
     info "${TOOL_COMMAND}: no curl or wget to fetch it with; skipping"
     return

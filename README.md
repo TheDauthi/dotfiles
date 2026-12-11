@@ -2,7 +2,7 @@
 
 ### Installation
 ```bash
-git clone --recursive https://github.com/TheDauthi/dotfiles.git ~/.shellrc/dotfiles && bash ~/.shellrc/dotfiles/install
+git clone https://github.com/TheDauthi/dotfiles.git ~/.shellrc/dotfiles && bash ~/.shellrc/dotfiles/install
 ```
 
 My dotfiles should work on OSX, linux, and Cygwin.  They're based on a fairly bare-bones Debian setup, as that's what I spend most of my time inside.  On OSX, I use [brew](http://brew.sh), and as much of the GNU userland as possible.  I use zsh with oh-my-zsh, but this setup also supports bash/bash-completion if zsh is not installed. On OSX, I install the GNU toolset in place of most of the BSD ones. I test with BSD, but the GNU toolchain is more familiar to me.
@@ -38,7 +38,7 @@ As well as scripts:
 
 ### I don't have git!
 
-Well, you're in luck. While you lose the ability to load the plugins, the install itself can be performed via curl.
+Well, you're in luck. The install itself can be performed via curl (the tmux plugins need git, so they're skipped).
 
 ```bash
 mkdir -p ~/.shellrc/dotfiles && curl -L --output - https://github.com/TheDauthi/dotfiles/archive/master.tar.gz | tar -C ~/.shellrc/dotfiles --strip-components 1 -xzf - && bash ~/.shellrc/dotfiles/install
@@ -50,12 +50,14 @@ Cool. There is a greatly stripped down version of this that installs nothing to 
 
 `source <(curl billyconn.com/sh)`
 
-### Plugins
-There are three included optional plugins that will install if they will work on your platform:
+### Optional tools
+These are used when present and skipped when not. If one is missing, or the
+system copy is too old, the installer offers to fetch the latest release into
+`~/.shellrc/opt` (no root needed, nothing written outside `~/.shellrc`).
+See `tools.d/README.md`.
 
-fzf: fuzzy finder. Requires go for default install, use https://github.com/junegunn/fzf-bin/releases for binary release
+fzf: fuzzy finder, used for CTRL-T/CTRL-R/ALT-C, fuzzy completion and the j/v/fo/fbr helpers.
 
-fasd: keeps track of frecency of used paths. Like autojump, but uses shell instead of requiring python.
+fasd: keeps track of frecency of used paths (j). Like autojump, but pure shell. The maintained fork, whjvenyl/fasd.
 
-pathpicker: Allows you to choose paths from the user's screen buffer.
-
+PathPicker (fpp): choose paths from the screen buffer (tmux C-f). Needs python3.

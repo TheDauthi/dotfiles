@@ -19,6 +19,7 @@ a subshell and sets:
 | `tool_version CMD` | print the version of the command at path CMD |
 | `tool_asset_name VERSION OS ARCH` | (asset kinds) print the release asset's file name, or return 1 if there's no build for that platform |
 | `tool_checksums_name VERSION` | (optional) print the release's sha256 checksum file name |
+| `tool_requirements` | (optional) return 1, printing why, if the tool can't run on this machine; nothing is fetched |
 
 OS is `linux`, `darwin`, `freebsd`, `openbsd`; ARCH is `amd64`, `arm64`,
 `armv7`, `armv6`, `386`. Cygwin never downloads; it gets an install hint.

@@ -21,7 +21,7 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-mkdir -p "${SHELLRC_PATH}/local.d" "${HOME}/bin" "${SHELLRC_PATH}/plugins"
+mkdir -p "${SHELLRC_PATH}/local.d" "${HOME}/bin"
 
 cd "${SHELLRC_PATH}" || fail "Cannot cd to ${SHELLRC_PATH}"
 
@@ -52,27 +52,13 @@ for filemap in "${DOTMAP[@]}"; do
 	link_file "${DOTFILE}" "${DEST}"
 done
 
-cd "${SHELLRC_PATH}/plugins" || fail "Cannot cd to ${SHELLRC_PATH}/plugins"
-
-# Installing plugins is uglier. I don't have a "real" fix for this yet.
-declare -a PLUGINS=(
-  pathpicker
-)
-
-# Remove links to bundled plugins that are no longer in the list above
-# (they moved to tools.d). Only links into our own plugins dir are touched.
-for link in *; do
+# Bundled plugins (fasd, fzf, PathPicker) moved to tools.d. Remove the
+# links older installs made to them; nothing else in plugins/ is touched.
+for link in "${SHELLRC_PATH}/plugins"/*; do
   [[ -L "$link" ]] || continue
-  [[ "$(readlink "$link")" == "../dotfiles/files/plugins/${link}" ]] || continue
-  [[ " ${PLUGINS[*]} " == *" ${link} "* ]] && continue
+  [[ "$(readlink "$link")" == ../dotfiles/files/plugins/* ]] || continue
   unlink "$link"
-  success "Removed old plugin link ${link}"
-done
-
-for plugin in "${PLUGINS[@]}"; do
-  if [[ -e "../dotfiles/files/plugins/${plugin}" ]]; then
-    link_file "../dotfiles/files/plugins/${plugin}" "${plugin}"
-  fi
+  success "Removed old plugin link $(basename "$link")"
 done
 
 # Optional command-line tools (tools.d): use the system copy, or offer to
