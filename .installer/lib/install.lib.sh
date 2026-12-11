@@ -61,6 +61,13 @@ _link_file() {
     return $_skip
   fi
 
+  # Without a terminal there's nobody to ask (and under curl | bash, stdin
+  # is the script itself, so reading it would eat the installer). Leave
+  # existing files alone.
+  if [[ ! -t 0 ]]; then
+    return $_skip
+  fi
+
   local action=
 
   user "File already exists: $dst ($(basename "$src")), what do you want to do?\n\
