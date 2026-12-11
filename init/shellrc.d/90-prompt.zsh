@@ -1,31 +1,24 @@
+####
+# zsh prompt: user@host:path$ in the Debian style, git branch on the right.
+#
+# Plain zsh only (no oh-my-zsh needed). If an oh-my-zsh theme is chosen
+# (ZSH_THEME, e.g. in local.d/settings.sh), that theme's prompt is left alone.
+#
+# The prompt ends in "$" (or "#" for root) plus a non-breaking space; tmux's
+# C-o (copy-last.conf) searches for "$" plus that space to find where the
+# previous command started. The bash prompt ends the same way.
+[[ -n "$ZSH_THEME" ]] && return
 
-function __create_prompt() {
-  local generated_prompt=''
+setopt prompt_subst
 
-  if [ -z "$fg_bold" ]; then
-    autoload colors
-    colors
-  fi
-  
-  if [[ $UID -eq 0 ]]; then
-    local __prompt_end_char='#'
-    local __prompt_user_color='%{$fg_bold[red]%}'
-  else
-    local __prompt_end_char='$'
-    local __prompt_user_color='%{$fg_bold[green]%}'
-  fi
+# Git branch (and action, e.g. rebase) via zsh's built-in vcs_info
+autoload -Uz vcs_info
+zstyle ':vcs_info:*' enable git
+zstyle ':vcs_info:git:*' formats '%F{yellow}%b%f'
+zstyle ':vcs_info:git:*' actionformats '%F{yellow}%b|%a%f'
+(( ${precmd_functions[(Ie)vcs_info]} )) || precmd_functions+=(vcs_info)
 
-  local user_part=${__prompt_user_color}'%n%{$reset_color%}'
-  local host_part='%{$fg_bold[green]%}@%m%{$reset_color%}'
-  local path_part='%{$fg_bold[blue]%}${PWD/#$HOME/~}%{$reset_color%}'
-  local stop_part=$__prompt_end_char
-
-  generated_prompt="${user_part}${host_part}:${path_part}${stop_part}\u00A0"
-  echo $generated_prompt
-}
-
-PROMPT=$(__create_prompt)
-
-if typeset -f git_prompt_status > /dev/null; then
-  RPROMPT='${return_status}$(git_prompt_info)$(git_prompt_status)%{$reset_color%}'
-fi
+# %(!.a.b): a for root, b otherwise. Bytes for the non-breaking space, so
+# this works in any locale.
+PROMPT='%B%(!.%F{red}.%F{green})%n%F{green}@%m%f:%F{blue}%~%f%b%(!.#.$)'$'\xc2\xa0'
+RPROMPT='${vcs_info_msg_0_}'
