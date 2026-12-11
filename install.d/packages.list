@@ -1,0 +1,55 @@
+# System packages, by group. Read by install.d/packages.
+#
+# Columns (whitespace separated):
+#   group     main, admin, legacy or build
+#   command   what to look for to decide it's already installed;
+#             alternatives separated by | (any one is enough)
+#   apt       Debian/Ubuntu (and WSL) package(s)
+#   dnf       RHEL/Fedora package(s); many need EPEL on RHEL
+#   brew      Homebrew formula(s)
+#
+# Several packages in one cell are separated by commas. "-" means that
+# manager doesn't have it (e.g. Linux-only tools on macOS); it's skipped
+# there without comment.
+#
+# main:   what this config uses, plus a few small everyday tools.
+#         Offered by install and 'shellrc update'.
+# admin:  sysadmin tools; situational.
+# legacy: things still in use that should eventually be replaced.
+# build:  compilers for rbenv/plenv/pyenv/nodenv (setup.d); not offered yet.
+#
+# bash-completion is deliberately not here: it's loaded when present, and
+# install mentions it if your shell is bash and it's missing.
+
+# group   command                   apt                 dnf                   brew
+main      tmux                      tmux                tmux                  tmux
+main      git                       git                 git                   git
+main      curl                      curl                curl                  curl
+main      ag                        silversearcher-ag   the_silver_searcher   the_silver_searcher
+main      rg                        ripgrep             ripgrep               ripgrep
+main      tree                      tree                tree                  tree
+main      bat|batcat                bat                 bat                   bat
+main      urlview                   urlview             urlview               urlview
+main      jq                        jq                  jq                    jq
+main      rsync                     rsync               rsync                 rsync
+main      pstree                    psmisc              psmisc                -
+main      rename|prename|file-rename rename             prename               rename
+
+admin     htop                      htop                htop                  htop
+admin     ncdu                      ncdu                ncdu                  ncdu
+admin     jdupes                    jdupes              jdupes                jdupes
+admin     lnav                      lnav                lnav                  lnav
+admin     socat                     socat               socat                 socat
+admin     iftop                     iftop               iftop                 iftop
+admin     iotop                     iotop               iotop                 -
+admin     sponge                    moreutils           moreutils             moreutils
+admin     setfacl                   acl                 acl                   -
+admin     getfattr                  attr                attr                  -
+
+legacy    peco                      peco                peco                  peco
+legacy    fdupes                    fdupes              fdupes                fdupes
+legacy    mc                        mc                  mc                    midnight-commander
+
+build     gcc|cc                    build-essential     gcc,gcc-c++,make      -
+build     autoconf                  autoconf            autoconf              autoconf
+build     automake                  automake            automake              automake

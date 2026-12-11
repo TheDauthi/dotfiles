@@ -2,9 +2,12 @@
 #
 # shellrc: manage the dotfiles installed in ~/.shellrc
 #
-#   shellrc update   pull the dotfiles, re-run the installer, and move
-#                    fetched tools (tools.d) and tmux plugins to their
-#                    latest versions
+#   shellrc update             pull the dotfiles, re-run the installer, and
+#                              move fetched tools (tools.d) and tmux plugins
+#                              to their latest versions
+#   shellrc packages [group…]  report and offer to install system packages
+#                              (install.d/packages; default group: main)
+#   shellrc tools              fetch any missing optional tools (tools.d)
 
 SHELLRC_PATH="${HOME}/.shellrc"
 DOTFILES="${SHELLRC_PATH}/dotfiles"
@@ -17,10 +20,16 @@ _shellrc_cmd_help() {
 Usage: shellrc <command>
 
 Commands:
-  update   Pull the dotfiles, re-run the installer, and update fetched
-           tools and tmux plugins. Warns first if the dotfiles checkout
-           has uncommitted changes or unpushed commits.
-  help     This text
+  update              Pull the dotfiles, re-run the installer, and update
+                      fetched tools and tmux plugins. Warns first if the
+                      dotfiles checkout has uncommitted changes or
+                      unpushed commits.
+  packages [group…]   Report missing system packages and offer to install
+                      them. Groups: main (default), admin, legacy, build.
+                      --print only prints the command.
+  tools               Fetch any missing or too-old optional tools
+                      (fzf, fasd, fpp) into ~/.shellrc/opt.
+  help                This text
 HELP
 }
 
@@ -70,6 +79,16 @@ _shellrc_cmd_update() {
 
   # The installer may have just changed, so run the new copy
   exec bash "${DOTFILES}/install" --update "$@"
+}
+
+_shellrc_cmd_packages() {
+  exec bash "${DOTFILES}/install.d/packages" "$@"
+}
+
+_shellrc_cmd_tools() {
+  # shellcheck source=../.installer/lib/tools.lib.sh
+  source "${DOTFILES}/.installer/lib/tools.lib.sh"
+  process_tools install
 }
 
 command="${1:-help}"

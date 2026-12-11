@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+#
+# packages: report and install the system packages listed in packages.list.
+#
+# Usage: packages [--print] [group...]        (default group: main)
+#
+# Lists which packages in the given groups are missing, then offers to
+# install them (default: no) with the system's package manager: apt or dnf
+# through sudo (or as root), or Homebrew if it's already installed. We never
+# install Homebrew itself. With --print, or without a terminal, it only
+# prints the command to run.
+#
+# Can be run by hand ('shellrc packages' does that); install and
+# 'shellrc update' run it for the main group.
+#
+# Written for bash 3.2 too (stock macOS): no associative arrays.
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LIST="${SCRIPT_DIR}/packages.list"
+
+# shellcheck source=../.installer/lib/logging.lib.sh
+source "${SCRIPT_DIR}/../.installer/lib/logging.lib.sh"
+
+###
+# Package managers. Each one is a set of functions picked by name:
+#   _pm_column_<pm>          column of packages.list holding its names
+#   _pm_available_<pm> PKG…  print the ones its sources actually have
+#   _pm_command_<pm> PKG…    print the install command (without sudo)
+#   _pm_assume_yes_<pm>      flag that skips its own confirmation, used
+#                            once you've said yes to ours
+# Plus _pm_needs_root_<pm>, true if it has to run as root.
+
+_detect_manager() {
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    command -v brew >/dev/null 2>&1 && echo "brew"
+    return
+  fi
+  command -v apt-get >/dev/null 2>&1 && { echo "apt"; return; }
+  command -v dnf >/dev/null 2>&1 && { echo "dnf"; return; }
+  # Linuxbrew as a last resort
+  command -v brew >/dev/null 2>&1 && echo "brew"
+}
+
+_pm_column_apt()  { echo 3; }
+_pm_column_dnf()  { echo 4; }
+_pm_column_brew() { echo 5; }
+
+_pm_needs_root_apt()  { return 0; }
+_pm_needs_root_dnf()  { return 0; }
+_pm_needs_root_brew() { return 1; }
+
+_pm_command_apt()  { echo "apt-get install $*"; }
+_pm_command_dnf()  { echo "dnf install $*"; }
+_pm_command_brew() { echo "brew install $*"; }
+
+_pm_assume_yes_apt()  { echo "-y"; }
+_pm_assume_yes_dnf()  { echo "-y"; }
+_pm_assume_yes_brew() { echo ""; }
+
+_pm_available_apt() {
+  # A fresh container may have no package lists yet; then we can't tell, so
+  # assume everything is available and let apt-get decide.
+  if ! compgen -G "/var/lib/apt/lists/*_Packages" >/dev/null; then
+    printf '%s\n' "$@"
+    return
+  fi
+  apt-cache show --no-all-versions "$@" 2>/dev/null | awk '/^Package:/ { print $2 }' | sort -u
+}
+
+_pm_available_dnf() {
+  local found
+  if found="$(dnf -q repoquery --qf '%{name}\n' "$@" 2>/dev/null)"; then
+    echo "${found}" | sort -u
+  else
+    printf '%s\n' "$@"
+  fi
+}
+
+_pm_available_brew() {
+  local pkg
+  for pkg in "$@"; do
+    brew info --formula "${pkg}" >/dev/null 2>&1 && echo "${pkg}"
+  done
+}
+
+# Prefix for running the package manager: empty, "sudo", or fail if
+# neither root nor sudo is possible.
+_root_prefix() {
+  "_pm_needs_root_$1" || { echo ""; return; }
+  [[ "${EUID}" -eq 0 ]] && { echo ""; return; }
+  command -v sudo >/dev/null 2>&1 && { echo "sudo"; return; }
+  return 1
+}
+
+###
+# packages.list
+
+# True if any of the |-separated commands exists
+_installed() {
+  local IFS='|'
+  local cmd
+  for cmd in $1; do
+    command -v "${cmd}" >/dev/null 2>&1 && return 0
+  done
+  return 1
+}
+
+_wanted_group() {
+  local group
+  for group in "${groups[@]}"; do
+    [[ "${group}" == "$1" ]] && return 0
+  done
+  return 1
+}
+
+###
+# Main
+
+print_only="false"
+groups=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --print)    print_only="true" ;;
+    -h|--help)  sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*)         fail "Unknown option: $1 (supported: --print)" ;;
+    *)          groups+=("$1") ;;
+  esac
+  shift
+done
+[[ ${#groups[@]} -eq 0 ]] && groups=(main)
+
+pm="$(_detect_manager)"
+column=""
+[[ -n "${pm}" ]] && column="$("_pm_column_${pm}")"
+
+missing_labels=()   # first command name of each missing entry
+wanted=()           # package names for this manager
+
+while read -r -a row; do
+  [[ ${#row[@]} -ge 5 && "${row[0]}" != \#* ]] || continue
+  _wanted_group "${row[0]}" || continue
+  _installed "${row[1]}" && continue
+
+  # Platforms without the package ("-") skip it quietly
+  if [[ -n "${column}" ]]; then
+    cell="${row[$((column - 1))]}"
+    [[ "${cell}" == "-" ]] && continue
+    IFS=',' read -r -a cell_packages <<< "${cell}"
+    wanted+=("${cell_packages[@]}")
+  fi
+  missing_labels+=("${row[1]%%|*}")
+done < "${LIST}"
+
+group_text="${groups[*]}"
+
+if [[ ${#missing_labels[@]} -eq 0 ]]; then
+  success "Packages (${group_text}): everything is installed"
+  exit 0
+fi
+
+if [[ -z "${pm}" ]]; then
+  info "Packages (${group_text}) missing: ${missing_labels[*]}"
+  info "No supported package manager (apt, dnf, Homebrew) found; install them yourself if you want them"
+  exit 0
+fi
+
+# Only offer what the configured sources actually have
+available="$("_pm_available_${pm}" "${wanted[@]}")"
+install_list=()
+unavailable=()
+for pkg in "${wanted[@]}"; do
+  if grep -qx -- "${pkg}" <<< "${available}"; then
+    install_list+=("${pkg}")
+  else
+    unavailable+=("${pkg}")
+  fi
+done
+
+if [[ ${#unavailable[@]} -gt 0 ]]; then
+  info "Not found in your package sources: ${unavailable[*]}"
+  if [[ "${pm}" == "dnf" ]] && ! dnf -q repolist --enabled 2>/dev/null | grep -qi epel; then
+    info "On RHEL and similar, these usually come from EPEL, which isn't enabled here"
+  fi
+fi
+
+[[ ${#install_list[@]} -gt 0 ]] || exit 0
+
+command_line="$("_pm_command_${pm}" "${install_list[@]}")"
+if ! prefix="$(_root_prefix "${pm}")"; then
+  info "Packages (${group_text}) missing: ${install_list[*]}"
+  info "Installing them needs root (no sudo here). As root: ${command_line}"
+  exit 0
+fi
+command_line="${prefix:+${prefix} }${command_line}"
+
+info "Packages (${group_text}) missing: ${install_list[*]}"
+
+# Never install without someone at a terminal saying so
+if [[ "${print_only}" == "true" || ! -t 0 ]]; then
+  info "To install them: ${command_line}"
+  exit 0
+fi
+
+user "Install them now with: ${command_line} ? [y/N]"
+read -r answer
+if [[ "${answer}" != [Yy]* ]]; then
+  info "Skipped. To install them later: ${command_line}"
+  exit 0
+fi
+
+# apt needs fresh package lists before installing
+if [[ "${pm}" == "apt" ]]; then
+  ${prefix} apt-get update || fail "apt-get update failed"
+fi
+
+# Deliberately unquoted: these are words we built above
+assume_yes="$("_pm_assume_yes_${pm}")"
+# shellcheck disable=SC2086
+${command_line} ${assume_yes} || fail "Package install failed"
+success "Packages installed"
