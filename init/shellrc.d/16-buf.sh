@@ -19,7 +19,7 @@ return; fi
   fi
 
   # We need the absolute location to make a good filename
-  local abs_backup="$(abspath "$backup")"
+  local abs_backup="$(realpath -- "$backup")"
   if [ -z "$outpath" ]; then
     outpath="."
   fi
