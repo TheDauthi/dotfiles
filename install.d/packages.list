@@ -3,7 +3,8 @@
 # Columns (whitespace separated):
 #   group     main, admin, legacy or build
 #   command   what to look for to decide it's already installed;
-#             alternatives separated by | (any one is enough)
+#             alternatives separated by | (any one is enough). "-" for
+#             libraries: the package manager is asked instead.
 #   apt       Debian/Ubuntu (and WSL) package(s)
 #   dnf       RHEL/Fedora package(s); many need EPEL on RHEL
 #   brew      Homebrew formula(s)
@@ -17,7 +18,9 @@
 # legacy: things still in use that should eventually be replaced.
 # gnu:    macOS only: GNU coreutils, findutils, sed, grep and awk, which
 #         init.d/01-gnu-tools.sh puts ahead of the BSD versions.
-# build:  compilers for rbenv/plenv/pyenv/nodenv (setup.d); not offered yet.
+# build:  compilers and tools for building languages; not in the default.
+# build-ruby, build-python: what ruby-build and python-build need on top
+#         (from their wikis). Offered by 'shellrc install ruby|python'.
 #
 # bash-completion is deliberately not here: it's loaded when present, and
 # install mentions it if your shell is bash and it's missing.
@@ -65,6 +68,40 @@ gnu       gsed                      -                   -                     gn
 gnu       ggrep                     -                   -                     grep
 gnu       gawk                      -                   -                     gawk
 
+# macOS compilers come from 'xcode-select --install', not Homebrew
 build     gcc|cc                    build-essential     gcc,gcc-c++,make      -
+build     patch                     patch               patch                 -
 build     autoconf                  autoconf            autoconf              autoconf
 build     automake                  automake            automake              automake
+
+build-ruby    -       libssl-dev        openssl-devel     openssl@3
+build-ruby    -       libyaml-dev       libyaml-devel     libyaml
+build-ruby    -       zlib1g-dev        zlib-devel        -
+build-ruby    -       libffi-dev        libffi-devel      -
+build-ruby    -       libgmp-dev        -                 gmp
+build-ruby    -       -                 readline-devel    readline
+build-ruby    -       -                 gdbm-devel        -
+build-ruby    -       -                 ncurses-devel     -
+build-ruby    -       -                 perl-FindBin      -
+build-ruby    bzip2   -                 bzip2             -
+build-ruby    rustc   rustc             rust              -
+
+build-python  -       libssl-dev        openssl-devel     openssl@3
+build-python  -       zlib1g-dev        zlib-devel        zlib
+build-python  -       libbz2-dev        bzip2-devel       -
+build-python  bzip2   -                 bzip2             -
+build-python  -       libreadline-dev   readline-devel    readline
+build-python  -       libsqlite3-dev    sqlite-devel      sqlite
+build-python  -       libncursesw5-dev  -                 -
+build-python  xz      xz-utils          -                 -
+build-python  -       tk-dev            tk-devel          tcl-tk@8
+build-python  -       libxml2-dev       -                 -
+build-python  -       libxmlsec1-dev    -                 -
+build-python  -       libffi-dev        libffi-devel      -
+build-python  -       liblzma-dev       xz-devel          xz
+build-python  -       libzstd-dev       libzstd-devel     zstd
+build-python  -       -                 libuuid-devel     -
+build-python  -       -                 gdbm-libs         -
+build-python  -       -                 libnsl2           -
+build-python  -       -                 -                 libb2
+build-python  pkg-config  -             -                 pkgconfig

@@ -31,6 +31,8 @@ source "${SCRIPT_DIR}/../.installer/lib/logging.lib.sh"
 #   _pm_command_<pm> PKG…    print the install command (without sudo)
 #   _pm_assume_yes_<pm>      flag that skips its own confirmation, used
 #                            once you've said yes to ours
+#   _pm_installed_<pm> PKG…  true if all are installed (for library rows,
+#                            which have no command to look for)
 # Plus _pm_needs_root_<pm>, true if it has to run as root.
 
 _detect_manager() {
@@ -70,19 +72,45 @@ _pm_available_apt() {
   apt-cache show --no-all-versions "$@" 2>/dev/null | awk '/^Package:/ { print $2 }' | sort -u
 }
 
+# Matches what packages provide, so e.g. zlib-devel counts on Fedora 40+,
+# where zlib-ng-compat-devel provides it. If repoquery itself fails, assume
+# available and let dnf decide.
 _pm_available_dnf() {
-  local found
-  if found="$(dnf -q repoquery --qf '%{name}\n' "$@" 2>/dev/null)"; then
-    echo "${found}" | sort -u
-  else
-    printf '%s\n' "$@"
-  fi
+  local pkg found
+  for pkg in "$@"; do
+    if ! found="$(dnf -q repoquery --whatprovides "${pkg}" 2>/dev/null)" || [[ -n "${found}" ]]; then
+      echo "${pkg}"
+    fi
+  done
 }
 
 _pm_available_brew() {
   local pkg
   for pkg in "$@"; do
     brew info --formula "${pkg}" >/dev/null 2>&1 && echo "${pkg}"
+  done
+}
+
+# For rows with no command to look for (libraries): true if every given
+# package is already installed
+_pm_installed_apt() {
+  local pkg
+  for pkg in "$@"; do
+    dpkg-query -W -f='${Status}' "${pkg}" 2>/dev/null | grep -q 'ok installed' || return 1
+  done
+}
+
+_pm_installed_dnf() {
+  local pkg
+  for pkg in "$@"; do
+    rpm -q --whatprovides "${pkg}" >/dev/null 2>&1 || return 1
+  done
+}
+
+_pm_installed_brew() {
+  local pkg
+  for pkg in "$@"; do
+    brew list --formula "${pkg}" >/dev/null 2>&1 || return 1
   done
 }
 
@@ -152,16 +180,30 @@ wanted=()           # package names for this manager
 while read -r -a row; do
   [[ ${#row[@]} -ge 5 && "${row[0]}" != \#* ]] || continue
   _wanted_group "${row[0]}" || continue
-  _installed "${row[1]}" && continue
 
-  # Platforms without the package ("-") skip it quietly
+  check="${row[1]}"
+  if [[ "${check}" != "-" ]]; then
+    _installed "${check}" && continue
+  fi
+  label="${check%%|*}"
+
   if [[ -n "${column}" ]]; then
+    # Platforms without the package ("-") skip it quietly
     cell="${row[$((column - 1))]}"
     [[ "${cell}" == "-" ]] && continue
     IFS=',' read -r -a cell_packages <<< "${cell}"
+
+    # Libraries: ask the package manager
+    if [[ "${check}" == "-" ]]; then
+      "_pm_installed_${pm}" "${cell_packages[@]}" && continue
+      label="${cell_packages[0]}"
+    fi
     wanted+=("${cell_packages[@]}")
+  elif [[ "${check}" == "-" ]]; then
+    # A library, and no package manager to ask or install it with
+    continue
   fi
-  missing_labels+=("${row[1]%%|*}")
+  missing_labels+=("${label}")
 done < "${LIST}"
 
 group_text="${groups[*]}"
