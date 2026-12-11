@@ -24,4 +24,9 @@ else
 fi
 unset method
 
-alias json='python3 -m json.tool'
+# Pretty-print JSON: jq when it's there, python3 otherwise
+if command -v jq >/dev/null 2>&1; then
+  alias json='jq .'
+else
+  alias json='python3 -m json.tool'
+fi
