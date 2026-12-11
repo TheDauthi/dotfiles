@@ -6,7 +6,8 @@ source "${SCRIPT_PATH}/.installer/lib/path.lib.sh"
 source "${SCRIPT_PATH}/.installer/lib/logging.lib.sh"
 source "${SCRIPT_PATH}/.installer/lib/install.lib.sh"
 
-SHELLRC_PATH=${SHELLRC_PATH:-~/.shellrc}
+# The shell startup files hardcode ~/.shellrc, so the install location is fixed.
+SHELLRC_PATH="${HOME}/.shellrc"
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -16,7 +17,7 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-mkdir -p "${HOME}/.shellrc/local.d" "${HOME}/bin" "${HOME}/.shellrc/plugins"
+mkdir -p "${SHELLRC_PATH}/local.d" "${HOME}/bin" "${SHELLRC_PATH}/plugins"
 
 cd "${SHELLRC_PATH}" || fail "Cannot cd to ${SHELLRC_PATH}"
 
@@ -47,7 +48,7 @@ for filemap in "${DOTMAP[@]}"; do
 	link_file "${DOTFILE}" "${DEST}"
 done
 
-cd "${HOME}/.shellrc/plugins" || fail "Cannot cd to ${HOME}/.shellrc/plugins"
+cd "${SHELLRC_PATH}/plugins" || fail "Cannot cd to ${SHELLRC_PATH}/plugins"
 
 # Installing plugins is uglier. I don't have a "real" fix for this yet.
 declare -a PLUGINS=(
