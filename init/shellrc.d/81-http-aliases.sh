@@ -1,6 +1,27 @@
-# One of @janmoesen’s ProTip™s
-for method in GET HEAD POST PUT DELETE TRACE OPTIONS; do
+# One of @janmoesen's ProTips: GET/HEAD/POST/... URL, as in
+# "GET https://example.com". Uses lwp-request (libwww-perl) when it's
+# installed, otherwise curl, which every machine has. As with lwp-request,
+# POST and PUT send stdin as the request body.
+if command -v lwp-request >/dev/null 2>&1; then
+  for method in GET HEAD POST PUT DELETE TRACE OPTIONS; do
     alias "$method"="lwp-request -m '$method'"
-done
+  done
+else
+  _http_request() {
+    local method="$1"
+    shift
+
+    case "$method" in
+      HEAD)     curl -sS -I "$@" ;;
+      POST|PUT) curl -sS -X "$method" --data-binary @- "$@" ;;
+      *)        curl -sS -X "$method" "$@" ;;
+    esac
+  }
+
+  for method in GET HEAD POST PUT DELETE TRACE OPTIONS; do
+    alias "$method"="_http_request $method"
+  done
+fi
+unset method
 
 alias json='python3 -m json.tool'
