@@ -76,18 +76,6 @@ ask_gnu_tools() {
 
 [[ "$minimal" == true ]] || ask_gnu_tools
 
-# git line endings: LF. Set only if core.eol isn't set yet (and git is
-# installed); the editor is left to EDITOR/VISUAL (shellrc.d/22-edit.sh).
-set_git_eol() {
-  command -v git >/dev/null 2>&1 || return
-  [[ -z "$(git config --global core.eol)" ]] || return
-
-  git config --global core.eol lf
-  success "git: core.eol set to lf"
-}
-
-[[ "$minimal" == true ]] || set_git_eol
-
 cd "${SHELLRC_PATH}" || fail "Cannot cd to ${SHELLRC_PATH}"
 
 link_file "dotfiles/bin" "bin"
