@@ -90,7 +90,7 @@ return; fi
 dcfse() {
   if [[ "$1" == "-h" || "$1" == "--help" ]]; then cat <<HELP
 dcfse
-Usage: dkfse [service-name ...]
+Usage: dcfse [service-name ...]
 
 Exports the filesystem of the named service(s)
 HELP
@@ -103,27 +103,27 @@ return; fi
   local _NC='\033[0m'
 
   if [ $# -eq 0 ]; then
+    local SERVICE_NAMES SERVICE
     SERVICE_NAMES=$(docker compose config --services)
     while read -r SERVICE; do
-      SERVICES=( "${SERVICES[@]}" "$SERVICE" )
+      [ -n "$SERVICE" ] && SERVICES=( "${SERVICES[@]}" "$SERVICE" )
     done <<< "${SERVICE_NAMES}"
-
-    if [[ !${SERVICES[@]} ]]; then
-      echo -e "${_RED}No services found${_NC}"
-    fi
-    return
   else
     SERVICES=( "$@" )
   fi
 
-  for SERVICE_NAME in ${SERVICES[@]}; do
+  if [ "${#SERVICES[@]}" -eq 0 ]; then
+    echo -e "${_RED}No services found${_NC}"
+    return 1
+  fi
+
+  local SERVICE_NAME CONTAINER_ID
+  for SERVICE_NAME in "${SERVICES[@]}"; do
     CONTAINER_ID=$(docker compose ps -q "${SERVICE_NAME}")
-    if [[ "$?" != "0" ]]; then
-      continue
-    fi
+    # Skip services that don't exist or aren't running
+    [ -n "${CONTAINER_ID}" ] || continue
     mkdir -p "${SERVICE_NAME}"
     docker export "${CONTAINER_ID}" | tar xf - --owner="${USERID}" --directory="${SERVICE_NAME}"
   done
-   
 }
 
