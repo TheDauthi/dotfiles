@@ -21,7 +21,7 @@ mkdir -p "${HOME}/.shellrc/local.d" "${HOME}/bin" "${HOME}/.shellrc/plugins"
 # Clean up broken symlinks
 find "${HOME}" -maxdepth 1 -type l -exec test ! -e {} \; -print
 
-cd "${SHELLRC_PATH}"
+cd "${SHELLRC_PATH}" || fail "Cannot cd to ${SHELLRC_PATH}"
 
 link_file "dotfiles/bin" "bin"
 
@@ -31,7 +31,7 @@ for path in "${paths[@]}"; do
   link_file "dotfiles/init/${path}" "${path}"
 done
 
-cd "${HOME}"
+cd "${HOME}" || fail "Cannot cd to ${HOME}"
 
 declare -a DOTMAP=(
   ".bashrc=files/bash/bashrc"
@@ -50,7 +50,7 @@ for filemap in "${DOTMAP[@]}"; do
 	link_file "${DOTFILE}" "${DEST}"
 done
 
-cd "${HOME}/.shellrc/plugins"
+cd "${HOME}/.shellrc/plugins" || fail "Cannot cd to ${HOME}/.shellrc/plugins"
 
 # Installing plugins is uglier. I don't have a "real" fix for this yet.
 declare -a PLUGINS=(
