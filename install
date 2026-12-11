@@ -48,6 +48,7 @@ if [[ ! -e "${SETTINGS_FILE}" ]]; then
 #                                 shellrc's prompt, e.g. "robbyrussell"
 # SHELLRC_OMZ_PLUGINS="git sublime dircycle"
 #                                 zsh with oh-my-zsh: plugins to load
+# SHELLRC_OFFER_OMZ=1             install: offer oh-my-zsh if it's missing (0: don't)
 SETTINGS
   success "Created ${SETTINGS_FILE}"
 fi
@@ -235,18 +236,40 @@ note_bash_completion() {
 
 note_bash_completion
 
-# zsh works without oh-my-zsh, but it's nicer with it. Never installed for
-# you; zshrc finds it in ~/.oh-my-zsh.
-note_oh_my_zsh() {
+# zsh works without oh-my-zsh, but it's nicer with it. zshrc finds it in
+# ~/.oh-my-zsh. At a terminal (and without -y), offer to clone it; a "no"
+# is saved in settings.sh so it isn't asked again. Otherwise just show how.
+offer_oh_my_zsh() {
   command -v zsh >/dev/null 2>&1 || return
   [[ -n "${ZSH:-}" && -e "${ZSH}/oh-my-zsh.sh" ]] && return
   [[ -e "${HOME}/.oh-my-zsh/oh-my-zsh.sh" || -e "${SHELLRC_PATH}/oh-my-zsh/oh-my-zsh.sh" ]] && return
+  [[ "${SHELLRC_OFFER_OMZ:-1}" == "0" ]] && return
 
-  info "zsh is installed but oh-my-zsh isn't. Everything works without it; to add it:"
-  info "  git clone https://github.com/ohmyzsh/ohmyzsh.git ~/.oh-my-zsh"
+  local url="https://github.com/ohmyzsh/ohmyzsh.git"
+
+  if [[ ! -t 0 || "${TOOLS_ASSUME_YES:-}" == "true" ]] || ! command -v git >/dev/null 2>&1; then
+    info "zsh is installed but oh-my-zsh isn't. Everything works without it; to add it:"
+    info "  git clone ${url} ~/.oh-my-zsh"
+    return
+  fi
+
+  local answer
+  user "zsh: install oh-my-zsh into ~/.oh-my-zsh? (works without it) [Y/n]"
+  read -r answer
+  if [[ "${answer}" == [Nn]* ]]; then
+    echo "SHELLRC_OFFER_OMZ=0" >> "${SETTINGS_FILE}"
+    success "Not asking again (SHELLRC_OFFER_OMZ=0 in ${SETTINGS_FILE})"
+    return
+  fi
+
+  if git clone -q --depth 1 "${url}" "${HOME}/.oh-my-zsh"; then
+    success "Installed oh-my-zsh; new zsh shells will use it"
+  else
+    info "Couldn't clone oh-my-zsh; to try again: git clone ${url} ~/.oh-my-zsh"
+  fi
 }
 
-note_oh_my_zsh
+offer_oh_my_zsh
 
 # macOS still ships bash 3.2 (2007) as /bin/bash. If that's the login
 # shell, suggest zsh, the macOS default and this config's main shell. We
