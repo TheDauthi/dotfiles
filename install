@@ -56,10 +56,19 @@ cd "${SHELLRC_PATH}/plugins" || fail "Cannot cd to ${SHELLRC_PATH}/plugins"
 
 # Installing plugins is uglier. I don't have a "real" fix for this yet.
 declare -a PLUGINS=(
-  fasd
   pathpicker
   fzf
 )
+
+# Remove links to bundled plugins that are no longer in the list above
+# (they moved to tools.d). Only links into our own plugins dir are touched.
+for link in *; do
+  [[ -L "$link" ]] || continue
+  [[ "$(readlink "$link")" == "../dotfiles/files/plugins/${link}" ]] || continue
+  [[ " ${PLUGINS[*]} " == *" ${link} "* ]] && continue
+  unlink "$link"
+  success "Removed old plugin link ${link}"
+done
 
 for plugin in "${PLUGINS[@]}"; do
   if [[ -e "../dotfiles/files/plugins/${plugin}" ]]; then
