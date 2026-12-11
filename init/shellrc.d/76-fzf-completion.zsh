@@ -1,22 +1,28 @@
-if [[ ! -e "${HOME}/.shellrc/plugins/fzf" ]]; then
-  return
-fi
-
-# This means we failed to build/install the fzf binary
+# fzf key bindings (CTRL-T, CTRL-R, ALT-C) and fuzzy completion for zsh
 if ! command -v fzf >/dev/null 2>&1; then
   return
 fi
 
-# Auto-completion
-# ---------------
-[[ $- == *i* ]] && source "${HOME}/.shellrc/plugins/fzf/shell/completion.zsh" 2> /dev/null
-
-# Key bindings
-# ------------
-source "${HOME}/.shellrc/plugins/fzf/shell/key-bindings.zsh"
+# fzf 0.48+ prints its own integration. Older versions need the scripts
+# their package ships; the paths are Debian/Ubuntu, Fedora and Arch.
+_fzf_integration="$(fzf --zsh 2>/dev/null)"
+if [ -n "$_fzf_integration" ]; then
+  eval "$_fzf_integration"
+else
+  for _fzf_dir in /usr/share/doc/fzf/examples /usr/share/fzf/shell /usr/share/fzf; do
+    [ -f "$_fzf_dir/key-bindings.zsh" ] || continue
+    source "$_fzf_dir/key-bindings.zsh"
+    [ -f "$_fzf_dir/completion.zsh" ] && source "$_fzf_dir/completion.zsh"
+    break
+  done
+fi
+unset _fzf_integration _fzf_dir
 
 export FZF_COMPLETION_TRIGGER=''
 export FZF_CTRL_R_OPTS="--preview 'echo {}' --preview-window down:3:hidden:wrap --bind '?:toggle-preview'"
 
-bindkey '^G' fzf-completion
-bindkey '^I' $fzf_default_completion
+# Only where the completion script defined them
+if (( $+widgets[fzf-completion] )); then
+  bindkey '^G' fzf-completion
+  bindkey '^I' $fzf_default_completion
+fi

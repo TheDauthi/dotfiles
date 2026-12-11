@@ -57,7 +57,6 @@ cd "${SHELLRC_PATH}/plugins" || fail "Cannot cd to ${SHELLRC_PATH}/plugins"
 # Installing plugins is uglier. I don't have a "real" fix for this yet.
 declare -a PLUGINS=(
   pathpicker
-  fzf
 )
 
 # Remove links to bundled plugins that are no longer in the list above

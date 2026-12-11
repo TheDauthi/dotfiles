@@ -1,17 +1,30 @@
-if [[ ! -e "${HOME}/.shellrc/plugins/fzf/bin" ]]; then
-  return
-fi
-
-pathappend "${HOME}/.shellrc/plugins/fzf/bin"
-
-# This means we failed to build/install the fzf binary
+# fzf comes from the system or from ~/.shellrc/opt (see tools.d/fzf.sh)
 if ! command -v fzf >/dev/null 2>&1; then
   return
 fi
 
-export FZF_TMUX=1
+# FZF_TMUX makes fzf's own key bindings open in tmux through the fzf-tmux
+# script. Release binaries don't ship that script (packages usually do), so
+# only ask for it when it exists.
+if command -v fzf-tmux >/dev/null 2>&1; then
+  export FZF_TMUX=1
+fi
 
-alias ft="fzf-tmux"
+# Our functions show fzf in a tmux popup when they can: that needs fzf 0.53+
+# (--tmux) and tmux 3.3+. Otherwise they run fzf normally.
+_fzf_popup_opts=""
+if [ -n "$TMUX" ] \
+    && tmux -V | awk '{exit !($2+0 >= 3.3)}' \
+    && fzf --help 2>&1 | grep -q -- '--tmux'; then
+  _fzf_popup_opts="--tmux"
+fi
+
+_fzf_popup() {
+  # Deliberately unquoted: expands to --tmux or to nothing
+  fzf $_fzf_popup_opts "$@"
+}
+
+alias ft="_fzf_popup"
 
 export FZF_CTRL_T_OPTS="--preview '(highlight -O ansi -l {} 2> /dev/null || cat {} || tree -C {}) 2> /dev/null | head -200'"
 
@@ -21,7 +34,7 @@ export FZF_CTRL_T_OPTS="--preview '(highlight -O ansi -l {} 2> /dev/null || cat 
 #   - CTRL-E or Enter key to open with the $EDITOR
 fo() {
   local out file key
-  IFS=$'\n' out=($(fzf-tmux --query="$1" --exit-0 --expect=ctrl-o,ctrl-e))
+  IFS=$'\n' out=($(_fzf_popup --query="$1" --exit-0 --expect=ctrl-o,ctrl-e))
   key=$(head -1 <<< "$out")
   file=$(head -2 <<< "$out" | tail -1)
   if [ -n "$file" ]; then
@@ -57,8 +70,7 @@ fh() {
 fbr() {
   local branches branch
   branches=$(git for-each-ref --count=30 --sort=-committerdate refs/heads/ --format="%(refname:short)") &&
-  branch=$(echo "$branches" |
-           fzf-tmux -d $(( 2 + $(wc -l <<< "$branches") )) +m) &&
+  branch=$(echo "$branches" | _fzf_popup +m) &&
   git checkout $(echo "$branch" | sed "s/.* //" | sed "s#remotes/[^/]*/##")
 }
 
