@@ -13,8 +13,8 @@ link_file() {
   fi
   
   if [[ "$action" -eq 2 ]]; then
-    mv "$src" "$src.$(date --utc +%FT%TZ)"
-    success "Backed up $src"
+    mv "$dst" "$dst.$(date --utc +%FT%TZ)"
+    success "Backed up $dst"
   elif [[ "$action" -eq 3 ]]; then
     unlink_or_remove "$dst"
     success "removed $dst"
