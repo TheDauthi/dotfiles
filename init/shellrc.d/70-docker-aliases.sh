@@ -21,7 +21,7 @@ return; fi
       ;;
     "fsi")
       shift
-      dkfsu "$@"
+      dkfsi "$@"
       ;;
     "fse")
       shift
@@ -60,7 +60,7 @@ return; fi
 # Runs a given program in a docker container
 dkex() {
   if [[ "$1" == "-h" || "$1" == "--help" ]]; then cat <<HELP
-dced
+dkex
 Usage: dkex [container] [options] [command]
 
 Executes a command in the given docker container
