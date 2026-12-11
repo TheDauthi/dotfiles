@@ -146,11 +146,11 @@ link_batcat() {
 
 link_batcat
 
-# System packages (install.d/packages.list, group main): offered with a
-# default of no. With -y it only prints the command; so does a run
-# without a terminal (curl | bash).
-packages_args=(main)
-[[ "${TOOLS_ASSUME_YES}" == "true" ]] && packages_args=(--print main)
+# System packages (install.d/packages.list, its default groups or
+# SHELLRC_PACKAGE_GROUPS): offered with a default of no. With -y it only
+# prints the command; so does a run without a terminal (curl | bash).
+packages_args=()
+[[ "${TOOLS_ASSUME_YES}" == "true" ]] && packages_args=(--print)
 bash "${SCRIPT_PATH}/install.d/packages" "${packages_args[@]}"
 
 # bash-completion is never installed for you, but bash users should know

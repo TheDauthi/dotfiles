@@ -2,7 +2,10 @@
 #
 # packages: report and install the system packages listed in packages.list.
 #
-# Usage: packages [--print] [group...]        (default group: main)
+# Usage: packages [--print] [group...]
+#
+# Without groups: SHELLRC_PACKAGE_GROUPS if set, else the 'default' line
+# in packages.list.
 #
 # Lists which packages in the given groups are missing, then offers to
 # install them (default: no) with the system's package manager: apt or dnf
@@ -11,7 +14,7 @@
 # prints the command to run.
 #
 # Can be run by hand ('shellrc packages' does that); install and
-# 'shellrc update' run it for the main group.
+# 'shellrc update' run it for the default groups.
 #
 # Written for bash 3.2 too (stock macOS): no associative arrays.
 
@@ -127,7 +130,17 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
+if [[ ${#groups[@]} -eq 0 ]]; then
+  default_groups="${SHELLRC_PACKAGE_GROUPS:-$(awk '$1 == "default" { $1 = ""; print; exit }' "${LIST}")}"
+  read -r -a groups <<< "${default_groups}"
+fi
 [[ ${#groups[@]} -eq 0 ]] && groups=(main)
+
+# Reject unknown group names (a typo would otherwise look like "all installed")
+known_groups="$(awk 'NF >= 5 && $1 !~ /^#/ { print $1 }' "${LIST}" | sort -u | tr '\n' ' ')"
+for group in "${groups[@]}"; do
+  [[ " ${known_groups}" == *" ${group} "* ]] || fail "Unknown package group: ${group} (groups: ${known_groups% })"
+done
 
 pm="$(_detect_manager)"
 column=""

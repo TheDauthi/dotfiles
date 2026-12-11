@@ -12,14 +12,19 @@
 # manager doesn't have it (e.g. Linux-only tools on macOS); it's skipped
 # there without comment.
 #
-# main:   what this config uses, plus a few small everyday tools.
-#         Offered by install and 'shellrc update'.
+# main:   what this config uses, plus a few small everyday tools
 # admin:  sysadmin tools; situational.
 # legacy: things still in use that should eventually be replaced.
 # build:  compilers for rbenv/plenv/pyenv/nodenv (setup.d); not offered yet.
 #
 # bash-completion is deliberately not here: it's loaded when present, and
 # install mentions it if your shell is bash and it's missing.
+
+# Groups offered by install, 'shellrc update' and a bare 'packages', unless
+# SHELLRC_PACKAGE_GROUPS says otherwise (e.g. in local.d). For now this
+# matches what the old Debian list installed; the plan is to narrow it to
+# main later, which is a change to this one line.
+default   main admin legacy
 
 # group   command                   apt                 dnf                   brew
 main      tmux                      tmux                tmux                  tmux

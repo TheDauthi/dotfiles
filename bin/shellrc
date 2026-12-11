@@ -6,7 +6,8 @@
 #                              move fetched tools (tools.d) and tmux plugins
 #                              to their latest versions
 #   shellrc packages [group…]  report and offer to install system packages
-#                              (install.d/packages; default group: main)
+#                              (install.d/packages; default groups from
+#                              packages.list or SHELLRC_PACKAGE_GROUPS)
 #   shellrc tools              fetch any missing optional tools (tools.d)
 
 SHELLRC_PATH="${HOME}/.shellrc"
@@ -25,7 +26,9 @@ Commands:
                       dotfiles checkout has uncommitted changes or
                       unpushed commits.
   packages [group…]   Report missing system packages and offer to install
-                      them. Groups: main (default), admin, legacy, build.
+                      them. Groups: main, admin, legacy, build; the
+                      default set is in install.d/packages.list (or
+                      SHELLRC_PACKAGE_GROUPS).
                       --print only prints the command.
   tools               Fetch any missing or too-old optional tools
                       (fzf, fasd, fpp) into ~/.shellrc/opt.
