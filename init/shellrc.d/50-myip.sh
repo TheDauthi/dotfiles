@@ -20,9 +20,9 @@ SOURCES
 # Fetch http://IP/ with the given Host header; curl, else wget
 _myip_fetch() {
   if command -v curl >/dev/null 2>&1; then
-    curl -s -m 5 -H "Host: $2" "http://$1/"
+    curl -s -m 1 -H "Host: $2" "http://$1/"
   elif command -v wget >/dev/null 2>&1; then
-    wget -q -T 5 -t 1 -O - --header="Host: $2" "http://$1/"
+    wget -q -T 1 -t 1 -O - --header="Host: $2" "http://$1/"
   else
     return 1
   fi
