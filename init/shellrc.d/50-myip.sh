@@ -186,6 +186,7 @@ HELP
   fi
 
   local family result address host source_ip ms how rc=1 first_address=""
+  local egress dev local_address gateway
   # Unquoted on purpose: a space-separated list of 4 and/or 6.
   # (zsh doesn't split it by itself, hence the expansion below.)
   for family in $(echo $families); do
@@ -213,7 +214,6 @@ HELP
     ms="$(echo "$result" | awk '{ print $4 }')"
     [ -n "$first_address" ] || first_address="$address"
 
-    local egress dev local_address gateway
     egress="$(_myip_egress "$family" "$source_ip")"
     dev="$(echo "$egress" | awk '{ print $1 }')"
     local_address="$(echo "$egress" | awk '{ print $2 }')"
