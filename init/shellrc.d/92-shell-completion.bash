@@ -1,19 +1,12 @@
-
-if [ -f /usr/share/bash-completion/bash_completion ]; then
-  . /usr/share/bash-completion/bash_completion
-elif [ -f /etc/bash_completion ]; then
-  . /etc/bash_completion
-fi
-
-
-if [ -f /usr/local/share/bash-completion/bash_completion ]; then
-  . /usr/local/share/bash-completion/bash_completion
-fi
-
-if is_osx; then
-  if [ -f $(brew --prefix)/share/bash-completion/bash_completion ]; then
-    . $(brew --prefix)/share/bash-completion/bash_completion
-  fi
-fi
-
-
+# bash-completion, wherever it's installed (it's never installed for you).
+# The first one found is enough.
+for _bash_completion in \
+    /usr/share/bash-completion/bash_completion \
+    /etc/bash_completion \
+    "${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/etc/profile.d/bash_completion.sh}" \
+    /usr/local/share/bash-completion/bash_completion; do
+  [ -n "$_bash_completion" ] && [ -f "$_bash_completion" ] || continue
+  . "$_bash_completion"
+  break
+done
+unset _bash_completion
