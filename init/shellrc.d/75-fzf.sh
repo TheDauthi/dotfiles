@@ -76,6 +76,10 @@ fbr() {
   git checkout $(echo "$branch" | sed "s/.* //" | sed "s#remotes/[^/]*/##")
 }
 
+# An alias named v (oh-my-zsh's fasd plugin has one) would break the
+# definition below
+unalias v 2>/dev/null
+
 # fasd & fzf change directory - open best matched file using `fasd` if given argument, filter output of `fasd` using `fzf` else
 v() {
     [ $# -gt 0 ] && fasd -f -e ${EDITOR} "$*" && return

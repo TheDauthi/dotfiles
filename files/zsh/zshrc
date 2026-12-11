@@ -42,7 +42,9 @@ DISABLE_UNTRACKED_FILES_DIRTY="true"
 # Custom plugins may be added to ~/.oh-my-zsh/custom/plugins/
 # Example format: plugins=(rails git textmate ruby lighthouse)
 # Add wisely, as too many plugins slow down shell startup.
-plugins=(git fasd sublime dircycle)
+# fasd is set up by init.d/82-fasd-init.sh; oh-my-zsh's fasd plugin would
+# set it up a second time and add aliases (v, o, j) that clash with ours
+plugins=(git sublime dircycle)
 
 
 # User configuration
