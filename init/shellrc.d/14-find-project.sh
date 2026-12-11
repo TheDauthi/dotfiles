@@ -5,12 +5,13 @@ pj() {
 pj
 Usage: pj [ base ]
 
-Finds the first path upwards that contains $base (default .git)
+Finds the first path upwards that contains [ base ] (default .git)
 HELP
     return
   fi
-  local PT=$(pwd) 
-  while [[ "$PT" != "" && ! -e "$PT/.git" ]]; do
+  local base=${1:-.git}
+  local PT=$(pwd)
+  while [[ "$PT" != "" && ! -e "$PT/$base" ]]; do
     PT=${PT%/*}
   done
 
