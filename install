@@ -16,12 +16,14 @@ source "${SCRIPT_PATH}/.installer/lib/tools.lib.sh"
 # install: first-time setup. update (--update, used by 'shellrc update'):
 # also move fetched tools and tmux plugins to their latest versions.
 install_mode="install"
+minimal=false
 
 while [[ $# -gt 0 ]]; do
   case $1 in
     -y|--yes)  overwrite_all="true"; TOOLS_ASSUME_YES="true" ;;
     --update)  install_mode="update" ;;
-    *)         fail "Unknown option: $1 (supported: -y|--yes, --update)" ;;
+    --minimal) minimal=true ;;
+    *)         fail "Unknown option: $1 (supported: -y|--yes, --update, --minimal)" ;;
   esac
   shift
 done
@@ -72,7 +74,7 @@ ask_gnu_tools() {
   success "Saved SHELLRC_GNU_TOOLS=${value} in ${SETTINGS_FILE}"
 }
 
-ask_gnu_tools
+[[ "$minimal" == true ]] || ask_gnu_tools
 
 # git line endings: LF. Set only if core.eol isn't set yet (and git is
 # installed); the editor is left to EDITOR/VISUAL (shellrc.d/22-edit.sh).
@@ -84,7 +86,7 @@ set_git_eol() {
   success "git: core.eol set to lf"
 }
 
-set_git_eol
+[[ "$minimal" == true ]] || set_git_eol
 
 cd "${SHELLRC_PATH}" || fail "Cannot cd to ${SHELLRC_PATH}"
 
@@ -123,6 +125,12 @@ for link in "${SHELLRC_PATH}/plugins"/*; do
   unlink "$link"
   success "Removed old plugin link $(basename "$link")"
 done
+
+# Minimal installation stops after the core configuration is linked.
+if [[ "$minimal" == true ]]; then
+  success "Minimal installation complete"
+  exit 0
+fi
 
 # Optional command-line tools (tools.d): use the system copy, or offer to
 # fetch the latest release into ~/.shellrc/opt
