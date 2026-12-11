@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+#
+# shellrc: manage the dotfiles installed in ~/.shellrc
+#
+#   shellrc update   pull the dotfiles, re-run the installer, and move
+#                    fetched tools (tools.d) and tmux plugins to their
+#                    latest versions
+
+SHELLRC_PATH="${HOME}/.shellrc"
+DOTFILES="${SHELLRC_PATH}/dotfiles"
+
+# shellcheck source=../.installer/lib/logging.lib.sh
+source "${DOTFILES}/.installer/lib/logging.lib.sh"
+
+_shellrc_cmd_help() {
+  cat <<HELP
+Usage: shellrc <command>
+
+Commands:
+  update   Pull the dotfiles, re-run the installer, and update fetched
+           tools and tmux plugins. Warns first if the dotfiles checkout
+           has uncommitted changes or unpushed commits.
+  help     This text
+HELP
+}
+
+# Print a warning for each kind of local work a pull could run into.
+# Returns 0 if there is any.
+_shellrc_outstanding() {
+  local outstanding=1
+
+  local changes
+  changes="$(git -C "${DOTFILES}" status --porcelain)"
+  if [[ -n "${changes}" ]]; then
+    info "The dotfiles checkout has uncommitted changes:"
+    echo "${changes}" | sed 's/^/      /'
+    outstanding=0
+  fi
+
+  # No upstream configured means nothing to compare against
+  local ahead
+  if ahead="$(git -C "${DOTFILES}" rev-list --count '@{upstream}..HEAD' 2>/dev/null)" \
+      && [[ "${ahead}" -gt 0 ]]; then
+    info "The dotfiles checkout has ${ahead} commit(s) not pushed upstream"
+    outstanding=0
+  fi
+
+  return "${outstanding}"
+}
+
+_shellrc_confirm() {
+  # Without a terminal there's nobody to say yes
+  [[ -t 0 ]] || return 1
+
+  local answer
+  user "$1 [y/N]"
+  read -r answer
+  [[ "${answer}" == [Yy]* ]]
+}
+
+_shellrc_cmd_update() {
+  if [[ ! -d "${DOTFILES}/.git" ]]; then
+    # Installed from a tarball: nothing to pull, but tools can still update
+    info "${DOTFILES} isn't a git checkout; skipping the pull"
+  elif _shellrc_outstanding && ! _shellrc_confirm "Pull anyway?"; then
+    fail "Update cancelled"
+  elif ! git -C "${DOTFILES}" pull --ff-only; then
+    fail "git pull failed; resolve it in ${DOTFILES} and run 'shellrc update' again"
+  fi
+
+  # The installer may have just changed, so run the new copy
+  exec bash "${DOTFILES}/install" --update "$@"
+}
+
+command="${1:-help}"
+[[ $# -gt 0 ]] && shift
+
+handler="_shellrc_cmd_${command}"
+if ! declare -F "${handler}" >/dev/null; then
+  _shellrc_cmd_help >&2
+  exit 1
+fi
+
+"${handler}" "$@"

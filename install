@@ -13,10 +13,15 @@ SHELLRC_PATH="${HOME}/.shellrc"
 # the steps below change directory
 source "${SCRIPT_PATH}/.installer/lib/tools.lib.sh"
 
+# install: first-time setup. update (--update, used by 'shellrc update'):
+# also move fetched tools and tmux plugins to their latest versions.
+install_mode="install"
+
 while [[ $# -gt 0 ]]; do
   case $1 in
-    -y|--yes) overwrite_all="true"; TOOLS_ASSUME_YES="true" ;;
-    *)        fail "Unknown option: $1 (supported: -y|--yes)" ;;
+    -y|--yes)  overwrite_all="true"; TOOLS_ASSUME_YES="true" ;;
+    --update)  install_mode="update" ;;
+    *)         fail "Unknown option: $1 (supported: -y|--yes, --update)" ;;
   esac
   shift
 done
@@ -63,7 +68,7 @@ done
 
 # Optional command-line tools (tools.d): use the system copy, or offer to
 # fetch the latest release into ~/.shellrc/opt
-process_tools install
+process_tools "${install_mode}"
 
 # tmux plugins: clone TPM, then let TPM install the plugins listed in
 # tmuxrc/tpm.conf so it manages them from then on. Optional: tmux works
@@ -102,6 +107,16 @@ install_tmux_plugins() {
     success "tmux plugins installed"
   else
     info "TPM couldn't install every plugin; press prefix + I inside tmux to retry"
+  fi
+
+  # Update mode: TPM itself, then every plugin
+  if [[ "${install_mode}" == "update" ]]; then
+    git -C "${tpm_dir}" pull -q --ff-only || info "Couldn't update TPM"
+    if env -u TMUX TMUX_TMPDIR="${socket_dir}" "${tpm_dir}/bin/update_plugins" all >/dev/null; then
+      success "tmux plugins updated"
+    else
+      info "TPM couldn't update every plugin; press prefix + U inside tmux to retry"
+    fi
   fi
 
   rm -rf "${socket_dir}"
