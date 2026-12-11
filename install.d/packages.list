@@ -71,8 +71,6 @@ gnu       gawk                      -                   -                     ga
 # macOS compilers come from 'xcode-select --install', not Homebrew
 build     gcc|cc                    build-essential     gcc,gcc-c++,make      -
 build     patch                     patch               patch                 -
-build     autoconf                  autoconf            autoconf              autoconf
-build     automake                  automake            automake              automake
 
 build-ruby    -       libssl-dev        openssl-devel     openssl@3
 build-ruby    -       libyaml-dev       libyaml-devel     libyaml
