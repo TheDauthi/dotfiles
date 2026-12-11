@@ -126,12 +126,15 @@ _root_prefix() {
 ###
 # packages.list
 
-# True if any of the |-separated commands exists
+# True if any of the |-separated commands exists. Also looks in the sbin
+# directories, which aren't on a normal user's PATH on Debian (iftop and
+# iotop live in /usr/sbin).
 _installed() {
+  local search_path="${PATH}:/usr/local/sbin:/usr/sbin:/sbin"
   local IFS='|'
   local cmd
   for cmd in $1; do
-    command -v "${cmd}" >/dev/null 2>&1 && return 0
+    PATH="${search_path}" command -v "${cmd}" >/dev/null 2>&1 && return 0
   done
   return 1
 }
@@ -193,11 +196,11 @@ while read -r -a row; do
     [[ "${cell}" == "-" ]] && continue
     IFS=',' read -r -a cell_packages <<< "${cell}"
 
-    # Libraries: ask the package manager
-    if [[ "${check}" == "-" ]]; then
-      "_pm_installed_${pm}" "${cell_packages[@]}" && continue
-      label="${cell_packages[0]}"
-    fi
+    # Not found by command (or a library, which has none): ask the package
+    # manager before calling it missing, so we only ask for sudo when
+    # something really needs installing
+    "_pm_installed_${pm}" "${cell_packages[@]}" && continue
+    [[ "${check}" == "-" ]] && label="${cell_packages[0]}"
     wanted+=("${cell_packages[@]}")
   elif [[ "${check}" == "-" ]]; then
     # A library, and no package manager to ask or install it with
