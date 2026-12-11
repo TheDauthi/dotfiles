@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-SCRIPT_PATH="$(dirname $0)"
+# Absolute, because the steps below change directory
+SCRIPT_PATH="$(cd "$(dirname "$0")" && pwd)"
 
 source "${SCRIPT_PATH}/.installer/lib/path.lib.sh"
 source "${SCRIPT_PATH}/.installer/lib/logging.lib.sh"
@@ -9,8 +10,7 @@ source "${SCRIPT_PATH}/.installer/lib/install.lib.sh"
 # The shell startup files hardcode ~/.shellrc, so the install location is fixed.
 SHELLRC_PATH="${HOME}/.shellrc"
 
-# Needs SHELLRC_PATH; sourced here because SCRIPT_PATH may be relative and
-# the steps below change directory
+# Needs SHELLRC_PATH
 source "${SCRIPT_PATH}/.installer/lib/tools.lib.sh"
 
 # install: first-time setup. update (--update, used by 'shellrc update'):
@@ -123,3 +123,49 @@ install_tmux_plugins() {
 }
 
 install_tmux_plugins
+
+# Debian and Ubuntu install bat as "batcat". Link it as bat in
+# ~/.shellrc/opt/bin so everything can just call bat (and skip a lookup
+# on every shell start). Drop the link if batcat has since gone away.
+link_batcat() {
+  local link="${TOOLS_BIN}/bat"
+
+  if [[ -L "${link}" && ! -e "${link}" ]]; then
+    unlink "${link}"
+  fi
+
+  # Already linked, or a real bat exists
+  [[ -e "${link}" ]] && return
+  command -v bat >/dev/null 2>&1 && return
+  command -v batcat >/dev/null 2>&1 || return
+
+  mkdir -p "${TOOLS_BIN}"
+  ln -sfn "$(command -v batcat)" "${link}"
+  success "Linked batcat as bat"
+}
+
+link_batcat
+
+# System packages (install.d/packages.list, group main): offered with a
+# default of no. With -y it only prints the command; so does a run
+# without a terminal (curl | bash).
+packages_args=(main)
+[[ "${TOOLS_ASSUME_YES}" == "true" ]] && packages_args=(--print main)
+bash "${SCRIPT_PATH}/install.d/packages" "${packages_args[@]}"
+
+# bash-completion is never installed for you, but bash users should know
+# what they're missing.
+note_bash_completion() {
+  [[ "${SHELL##*/}" == "bash" ]] || return
+
+  local candidate
+  for candidate in /usr/share/bash-completion/bash_completion /etc/bash_completion \
+      /usr/local/etc/profile.d/bash_completion.sh /opt/homebrew/etc/profile.d/bash_completion.sh; do
+    [[ -f "${candidate}" ]] && return
+  done
+
+  info "Your shell is bash and bash-completion isn't installed, so Tab completion is basic."
+  info "It's usually the 'bash-completion' package ('bash-completion@2' on Homebrew)."
+}
+
+note_bash_completion

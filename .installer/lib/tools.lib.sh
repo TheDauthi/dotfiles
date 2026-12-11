@@ -328,7 +328,7 @@ _tools_process() {
   [[ -n "$system_version" ]] && reason="system ${system_version} is older than ${TOOL_MIN_VERSION}"
 
   if ! _tools_ask "${TOOL_COMMAND}: ${reason}. Fetch the latest into ${TOOLS_OPT}?"; then
-    info "${TOOL_COMMAND}: skipped"
+    info "${TOOL_COMMAND}: skipped; 'shellrc tools' fetches it later"
     return
   fi
 
