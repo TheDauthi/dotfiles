@@ -7,6 +7,6 @@ fi
 
 source $HOME/.shellrc/init
 
-for _shell_path in shellrc.d login.d "platform.d/${OSTYPE}" local.d; do
+for _shell_path in shellrc.d "platform.d/${OSTYPE}" local.d login.d; do
     _load_shellrc_path $_shell_path
 done

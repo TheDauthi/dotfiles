@@ -1,48 +1,48 @@
 shellrc startup order
 
+Each interactive shell (.bashrc / .zshrc) runs these in order:
+
+1. `init/init` — bootstrap: platform detection, PATH helpers, then
+   `shell.conf.d/init.<shell>` and `init.d/`. Must be sourced from your
+   shell's startup file.
+2. `shellrc.d/` — the main config, loaded for every shell.
+3. `platform.d/$OSTYPE/` — platform overrides.
+4. `local.d/` — machine-specific settings; not part of the repo.
+5. `login.d/` — things that take over the terminal (tmux auto-attach).
+
 ## init/init
-init/init is the first script run by shellrc
 
-It must be added manually to your shell's startup script (.zshrc, .bashrc)
+init/init is the first script run by shellrc. It must be added manually to
+your shell's startup script (.zshrc, .bashrc).
 
-## init/shell.d
+## init/shell.conf.d
 
-init/shell.d is run as part of init/init
+Run as part of init/init. Initialization that differs between shells, e.g.
+which file extensions each shell loads.
 
-It is intended for initialization variables that are different between shells
+## init/init.d
 
-## init/login.d
-init/login.d scripts are run immediately after init/init has been loaded, but before control would return
-to the main shellrc
-
-They are meant to emulate "login scripts" - scripts that are run only when you login to the shell
-and not when a new non-login shell occurs.
-
-The best example of this is tmux/screen/byobu. Loading these multiple times can cause an infinite loop.
-
-If a script replaces the login shell before completion (looking at you, byobu), these will be skipped 
-on the second iteration.
+Run as soon as init/init has finished, before other major startup processes
+(e.g. oh-my-zsh).
 
 ## init/shellrc.d
 
-Loaded for each shell instance. Each script looks at the .{extension} files for its shell and loads them in numeric 
-order.  .{extension} is .{sh,bash} for bash, .{sh,zsh} for zsh, and {.sh} for bourne
-
-Currently, use something similar to
-
-  for _shell_path in shellrc.d; do
-    _load_shellrc_path $_shell_path
-  done
-
-in your shell script. This behaviour will probably change in the future, as $_shell_path is no longer variable.
+Loaded for each shell instance, in numeric order. Each shell loads the files
+whose extension it understands: .sh and .bash for bash, .sh and .zsh for zsh.
 
 ## platform.d
 
-Overrides for specific platforms. After shellrc.d is loaded, platform.d can run to override changes. This is most useful in cygwin for replacing certain slow functions with overloaded faster ones.
+Overrides for specific platforms, loaded after shellrc.d. Most useful on
+Cygwin for replacing slow functions with faster ones.
 
+## local.d
 
+Machine-specific settings, loaded after platform.d so they win. Settings that
+login.d reads (e.g. `SHELLRC_TMUX_ATTACH`, `SHELLRC_TMUX_MODE`) go here.
 
+## login.d
 
-[main shellrc init script, must be added to your shell's startup files]
-- load init/login.d  [once-only scripts. Useful for applications that replace the shell]
-
+Loaded last, so it sees everything above, including local.d. Meant for
+things that take over the terminal: if a script there attaches to tmux, the
+outer shell waits until you detach, and the shells inside tmux load the full
+config themselves.
