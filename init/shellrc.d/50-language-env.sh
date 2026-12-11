@@ -1,22 +1,15 @@
-# Sets up language-envs in our environment
+# Language version managers: set up whichever of rbenv, plenv, pyenv and
+# nodenv is installed in ~/.<name> (see 'shellrc install <language>').
+#
+# 'init -' sets up both the shims on PATH and the shell function (so that
+# e.g. 'pyenv shell' works). pyenv used to need 'init --path' for the
+# first part only; current versions do both with 'init -'.
+for _langenv in rbenv plenv pyenv nodenv; do
+  [ -d "$HOME/.$_langenv" ] || continue
 
-_env_languages=(rb pl py nod php)
-
-_load_language_path()
-{
-    local language=$1
-    local virtualenv_path="$HOME/.${language}env"
-    if [ -d $virtualenv_path ]; then
-      pathprepend "$virtualenv_path/bin"
-      if [ "$language" = "py" ]; then
-        # pyenv has started required a new flag to fully initialize. Thanks, pyenv
-        eval "$(${language}env init --path)"
-      else
-        eval "$(${language}env init -)"
-      fi
-    fi
-}
-
-for language in "${_env_languages[@]}"; do 
-  _load_language_path $language
+  pathprepend "$HOME/.$_langenv/bin"
+  if _langenv_init="$("$_langenv" init - 2>/dev/null)"; then
+    eval "$_langenv_init"
+  fi
 done
+unset _langenv _langenv_init
