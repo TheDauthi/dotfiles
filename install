@@ -32,7 +32,7 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-mkdir -p "${SHELLRC_PATH}/local.d" "${HOME}/bin"
+mkdir -p "${SHELLRC_PATH}/local.d" "${HOME}/bin" || fail "Cannot create installation directories"
 
 initialize_settings
 

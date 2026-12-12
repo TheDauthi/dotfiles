@@ -1,27 +1,28 @@
 link_file() {
-  local src=$1 
-  local dst=$2
-  
-  _link_file $src $dst
+  local src="$1" dst="$2" action=0
 
-  action="$?"
+  [[ -e "$src" ]] || fail "Missing link source: $src"
+  _link_file "$src" "$dst" || action=$?
 
-  # The only case we -actually- skip is "skip"
-  if [[ "$action" -eq 1 ]]; then
-    success "Skipping $src to $dst"
-    return 0;
-  fi
-  
-  if [[ "$action" -eq 2 ]]; then
-    mv "$dst" "$dst.$(date --utc +%FT%TZ)"
-    success "Backed up $dst"
-  elif [[ "$action" -eq 3 ]]; then
-    unlink_or_remove "$dst"
-    success "removed $dst"
-  fi
+  case "$action" in
+    0) ;;
+    1)
+      success "Skipping $src to $dst"
+      return 0
+      ;;
+    2)
+      mv "$dst" "$dst.$(date --utc +%FT%TZ)" || fail "Cannot back up $dst"
+      success "Backed up $dst"
+      ;;
+    3)
+      unlink_or_remove "$dst" || fail "Cannot remove $dst"
+      success "Removed $dst"
+      ;;
+    *) fail "Unknown link action: $action" ;;
+  esac
 
-  ln -s "$src" "$dst"
-  return 0;
+  [[ ! -e "$dst" && ! -L "$dst" ]] || fail "Destination still exists: $dst"
+  ln -s "$src" "$dst" || fail "Cannot link $src to $dst"
 }
 
 # Some non-GNU systems insist that deleting the contents of
@@ -37,11 +38,12 @@ unlink_or_remove() {
 
 _link_file() {
   local src=$1 dst=$2
-  local currentSrc="$(readlink $dst)"
+  local currentSrc
+  currentSrc="$(readlink "$dst" 2>/dev/null)" || currentSrc=""
 
   local _link=0 _skip=1 _backup=2 _overwrite=3
 
-  if [[ ! -f "$dst" ]] && [[ ! -d "$dst" ]] && [[ ! -L "$dst" ]]; then
+  if [[ ! -e "$dst" && ! -L "$dst" ]]; then
     return $_link;
   fi
 
@@ -70,7 +72,8 @@ _link_file() {
 
   local action=
 
-  user "File already exists: $dst ($(basename "$src")), what do you want to do?\n\
+  user "File already exists: $dst ($(basename "$src")), what do you want to do?
+
   [s]kip, [S]kip all, [o]verwrite, [O]verwrite all, [b]ackup, [B]ackup all?"
 
   read -n 1 action
@@ -144,7 +147,7 @@ remove_legacy_plugin_links() {
   for link in "${SHELLRC_PATH}/plugins"/*; do
     [[ -L "$link" ]] || continue
     [[ "$(readlink "$link")" == ../dotfiles/files/plugins/* ]] || continue
-    unlink "$link"
+    unlink "$link" || fail "Cannot remove legacy plugin link $link"
     success "Removed old plugin link $(basename "$link")"
   done
 }

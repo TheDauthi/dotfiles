@@ -2,7 +2,7 @@
 initialize_settings() {
   SETTINGS_FILE="${SHELLRC_PATH}/local.d/settings.sh"
   if [[ ! -e "${SETTINGS_FILE}" ]]; then
-    cat > "${SETTINGS_FILE}" <<'SETTINGS'
+    cat > "${SETTINGS_FILE}" <<'SETTINGS' || fail "Cannot create ${SETTINGS_FILE}"
 # Machine settings for ~/.shellrc. Loaded before anything else, so every
 # part of the config sees them. Uncomment and change what you need.
 
