@@ -1,26 +1,28 @@
-# Make some commands not show up in history
-export HISTIGNORE="ls:cd:cd -:pwd:exit:date:* --help";
+# Prefer an installed UTF-8 locale if the effective locale isn't UTF-8.
+# Never replace LC_ALL or LC_CTYPE; they take precedence over LANG.
+_shellrc_default_locale() {
+  local effective_locale="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
+  case "$effective_locale" in
+    *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) return 0 ;;
+  esac
+  [ -z "${LC_ALL:-}${LC_CTYPE:-}" ] || return 0
 
-# Use UTF-8 if it's available. A UTF-8 locale that's already in effect
-# (from the system or your ssh client) is left alone; otherwise LANG is set
-# to the first of these the machine actually has, so a missing locale
-# never causes "cannot change locale" warnings. LC_ALL is never set: it's
-# for one-off overrides and would cancel any other LC_* settings.
-_locale_effective="${LC_ALL:-${LC_CTYPE:-$LANG}}"
-case "$_locale_effective" in
-  *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) ;;
-  *)
-    # locale -a spells them e.g. "en_US.utf8"; compare case- and dash-blind
-    _locale_available="$(locale -a 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '-')"
-    for _locale_candidate in en_US.UTF-8 C.UTF-8; do
-      _locale_loose="$(echo "$_locale_candidate" | tr '[:upper:]' '[:lower:]' | tr -d '-')"
-      if echo "$_locale_available" | grep -qx "$_locale_loose"; then
-        export LANG="$_locale_candidate"
-        break
-      fi
-    done
-    ;;
-esac
-unset _locale_effective _locale_available _locale_candidate _locale_loose
+  local installed_locale preferred_locale="" fallback_locale=""
+  while IFS= read -r installed_locale; do
+    case "$installed_locale" in
+      [Ee][Nn]_[Uu][Ss].[Uu][Tt][Ff]-8|[Ee][Nn]_[Uu][Ss].[Uu][Tt][Ff]8)
+        preferred_locale="$installed_locale" ;;
+      [Cc].[Uu][Tt][Ff]-8|[Cc].[Uu][Tt][Ff]8)
+        fallback_locale="$installed_locale" ;;
+    esac
+  done < <(command locale -a 2>/dev/null)
 
-export MANPAGER="less -X";
+  if [ -n "$preferred_locale" ]; then
+    export LANG="$preferred_locale"
+  elif [ -n "$fallback_locale" ]; then
+    export LANG="$fallback_locale"
+  fi
+}
+
+_shellrc_default_locale
+export MANPAGER="${MANPAGER-less -X}"

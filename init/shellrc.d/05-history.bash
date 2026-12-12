@@ -11,3 +11,6 @@ export HISTFILESIZE=$HISTSIZE
 export HISTCONTROL="erasedups:ignoreboth"
 # This will save the history after each command
 PROMPT_COMMAND="history -a;$PROMPT_COMMAND"
+
+# Preserve explicitly configured history exclusions.
+export HISTIGNORE="${HISTIGNORE-ls:cd:cd -:pwd:exit:date:* --help}"

@@ -429,6 +429,54 @@ if command -v zsh >/dev/null 2>&1; then
   pass "zsh prompt selection and opt-outs"
 fi
 
+# Locale selection uses one discovery command and respects explicit overrides.
+mkdir -p "$test_root/locale-bin"
+cat > "$test_root/locale-bin/locale" <<'LOCALE'
+#!/bin/sh
+printf 'call\n' >> "$LOCALE_TEST_LOG"
+printf '%s\n' C C.utf8 en_US.utf8
+LOCALE
+chmod +x "$test_root/locale-bin/locale"
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged env LOCALE_TEST_BIN="$test_root/locale-bin" LOCALE_TEST_LOG="$test_root/locale-$shell.log" "$shell" -c '
+    source "$HOME/.shellrc/init"
+    pathprepend "$LOCALE_TEST_BIN"
+    module="$HOME/.shellrc/shellrc.d/07-exports.sh"
+    unset LC_ALL LC_CTYPE MANPAGER
+    LANG=C
+    source "$module"
+    [ "$LANG" = en_US.utf8 ] && [ "$MANPAGER" = "less -X" ] || exit 1
+    LANG=C.UTF-8
+    MANPAGER=custom
+    source "$module"
+    [ "$LANG" = C.UTF-8 ] && [ "$MANPAGER" = custom ] || exit 1
+    LC_ALL=C
+    LANG=C
+    MANPAGER=
+    source "$module"
+    [ "$LANG" = C ] && [ -z "$MANPAGER" ] || exit 1
+    unset LC_ALL
+    LC_CTYPE=C
+    source "$module"
+    [ "$LANG" = C ] && [ "$(cat "$LOCALE_TEST_LOG")" = call ]
+  '
+  pass "$shell locale and pager defaults preserve overrides"
+done
+run_logged bash --noprofile --norc -c '
+  module="$HOME/.shellrc/shellrc.d/05-history.bash"
+  unset HISTIGNORE
+  source "$module"
+  [ "$HISTIGNORE" = "ls:cd:cd -:pwd:exit:date:* --help" ] || exit 1
+  HISTIGNORE=custom
+  source "$module"
+  [ "$HISTIGNORE" = custom ] || exit 1
+  HISTIGNORE=
+  source "$module"
+  [ -z "$HISTIGNORE" ]
+'
+pass "bash history exclusions preserve existing values"
+
 # Stub executable commands so wrapper tests never invoke real sudo or mount.
 mkdir -p "$test_root/wrapper-bin"
 for executable in sudo mount prename column; do
