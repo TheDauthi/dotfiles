@@ -1,7 +1,7 @@
 ####
 # date in ISO9660
-alias dt='date "+%Y-%m-%dT%H:%M:%S"'
+_shellrc_default_alias dt 'date "+%Y-%m-%dT%H:%M:%S"'
 
 ####
 # date in epoch time
-alias epoch='date "+%s"'
+_shellrc_default_alias epoch 'date "+%s"'

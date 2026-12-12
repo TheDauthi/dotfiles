@@ -208,9 +208,9 @@ _shellrc_default_alias() {
   local alias_name="$1"
   local alias_definition="$2"
 
-  alias "$alias_name" >/dev/null 2>&1 && return 0
-  typeset -f "$alias_name" >/dev/null 2>&1 && return 0
-  alias "$alias_name=$alias_definition"
+  alias -- "$alias_name" >/dev/null 2>&1 && return 0
+  typeset -f -- "$alias_name" >/dev/null 2>&1 && return 0
+  alias -- "$alias_name=$alias_definition"
 }
 
 # A per-shell, non-exported state guard also prevents recursive bootstrap.

@@ -119,5 +119,5 @@ return; fi
   mkdir -p "${CONTAINER_ID}" && docker export "${CONTAINER_ID}" | tar xf - --owner="${USERID}" --directory="${CONTAINER_ID}"
 }
 
-alias dkl="docker ps -lq"
-alias dcu="docker compose up"
+_shellrc_default_alias dkl "docker ps -lq"
+_shellrc_default_alias dcu "docker compose up"

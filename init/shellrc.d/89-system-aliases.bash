@@ -1,1 +1,1 @@
-alias map="xargs -n1"
+_shellrc_default_alias map "xargs -n1"

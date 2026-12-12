@@ -1,1 +1,1 @@
-alias -- -='cd -'        # Go back
+_shellrc_default_alias - 'cd -'        # Go back

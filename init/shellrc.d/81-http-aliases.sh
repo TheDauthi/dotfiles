@@ -4,7 +4,7 @@
 # POST and PUT send stdin as the request body.
 if command -v lwp-request >/dev/null 2>&1; then
   for method in GET HEAD POST PUT DELETE TRACE OPTIONS; do
-    alias "$method"="lwp-request -m '$method'"
+    _shellrc_default_alias "$method" "lwp-request -m '$method'"
   done
 else
   _http_request() {
@@ -19,14 +19,14 @@ else
   }
 
   for method in GET HEAD POST PUT DELETE TRACE OPTIONS; do
-    alias "$method"="_http_request $method"
+    _shellrc_default_alias "$method" "_http_request $method"
   done
 fi
 unset method
 
 # Pretty-print JSON: jq when it's there, python3 otherwise
 if command -v jq >/dev/null 2>&1; then
-  alias json='jq .'
+  _shellrc_default_alias json 'jq .'
 else
-  alias json='python3 -m json.tool'
+  _shellrc_default_alias json 'python3 -m json.tool'
 fi

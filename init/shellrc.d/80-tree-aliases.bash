@@ -1,1 +1,1 @@
-alias tree="tree -I '.git'"
+_shellrc_default_alias tree "tree -I '.git'"
