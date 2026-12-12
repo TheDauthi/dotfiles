@@ -598,6 +598,81 @@ for shell in bash zsh; do
   pass "$shell fzf integration opt-out retains helpers"
 done
 
+# Isolate fasd/fzf discovery from real system installations.
+mkdir -p "$test_root/fasd-only" "$test_root/fzf-only" "$test_root/neither"
+mkdir -p "$test_root/target directory"
+cat > "$test_root/fasd-only/fasd" <<'FASD'
+#!/bin/sh
+case "$1" in
+  --init)
+    cat <<'INIT'
+fasd_cd() {
+  [ "$#" = 3 ] && [ "$1" = -d ] && [ "$2" = tr ] && [ "$3" = co ] || return 1
+  cd -- "$FASD_TEST_TARGET"
+}
+alias j='generated-j'
+alias v='generated-v'
+INIT
+    ;;
+  -Rdl) printf '%s\n' "$FASD_TEST_TARGET" ;;
+  -f) printf '%s\n' "$@" > "$FASD_TEST_LOG" ;;
+esac
+FASD
+printf '%s\n' '#!/bin/sh' 'while IFS= read -r line; do printf "%s\n" "$line"; done' > "$test_root/fzf-only/fzf"
+chmod +x "$test_root/fasd-only/fasd" "$test_root/fzf-only/fzf"
+ln -s "$(command -v dirname)" "$test_root/fasd-only/dirname"
+ln -s "$(command -v mkdir)" "$test_root/fasd-only/mkdir"
+ln -s "$(command -v cat)" "$test_root/fasd-only/cat"
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  for dependency_mode in neither fzf-only fasd-only both custom; do
+    run_logged env FASD_TEST_ROOT="$test_root" FASD_TEST_TARGET="$test_root/target directory" FASD_TEST_LOG="$test_root/fasd-args" FASD_TEST_MODE="$dependency_mode" "$shell" -c '
+      source "$HOME/.shellrc/init"
+      unalias j v 2>/dev/null || :
+      unset -f j v fasd_cd 2>/dev/null || :
+      unset _shellrc_fasd_j_owned _shellrc_fasd_v_owned
+      unset TMUX
+      case "$FASD_TEST_MODE" in
+        both|custom) PATH="$FASD_TEST_ROOT/fasd-only:$FASD_TEST_ROOT/fzf-only" ;;
+        *) PATH="$FASD_TEST_ROOT/$FASD_TEST_MODE" ;;
+      esac
+      if [ "$FASD_TEST_MODE" = custom ]; then
+        alias j="printf custom-j"
+        function v { printf "%s\n" custom-v; }
+      fi
+      source "$HOME/.shellrc/init.d/82-fasd-init.sh"
+      source "$HOME/.shellrc/shellrc.d/75-fzf.sh"
+      case "$FASD_TEST_MODE" in
+        neither|fzf-only)
+          if command -v j >/dev/null || command -v v >/dev/null; then exit 1; fi
+          ;;
+        fasd-only)
+          alias j >/dev/null && alias v >/dev/null || exit 1
+          eval "j tr co" || {
+            # Noninteractive Bash does not expand aliases by default.
+            fasd_cd -d tr co || exit 1
+          }
+          [ "$PWD" = "$FASD_TEST_TARGET" ] || exit 1
+          ;;
+        both)
+          typeset -f j >/dev/null && typeset -f v >/dev/null || exit 1
+          j tr co && [ "$PWD" = "$FASD_TEST_TARGET" ] || exit 1
+          cd "$HOME" || exit 1
+          j && [ "$PWD" = "$FASD_TEST_TARGET" ] || exit 1
+          EDITOR=vi
+          v tr co || exit 1
+          [ "$(cat "$FASD_TEST_LOG")" = "$(printf "%s\n" -f -e vi tr co)" ] || exit 1
+          ;;
+        custom)
+          case "$(alias j)" in *custom-j*) ;; *) exit 1 ;; esac
+          [ "$(v)" = custom-v ] || exit 1
+          ;;
+      esac
+    '
+    pass "$shell fasd/fzf dependency mode: $dependency_mode"
+  done
+done
+
 # Existing and lazily loaded completion definitions take precedence.
 run_logged bash --noprofile --norc -c '
   module_dir="$HOME/.shellrc/shellrc.d"

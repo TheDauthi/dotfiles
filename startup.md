@@ -167,6 +167,13 @@ FZF_CTRL_R_OPTS. Existing values, including empty strings, are preserved.
 The defaults are assigned before the integration scripts are loaded.
 The ft alias and Bash tree completion also preserve existing definitions.
 
+## Fasd shortcuts
+
+Fasd provides basic j and v shortcuts when available. With fzf installed,
+shellrc-owned shortcuts also support interactive selection. Existing user
+aliases and functions are preserved. Multi-token searches are passed to
+fasd as separate arguments, retaining its ranking and matching behavior.
+
 ## login.d
 
 Loaded last, so it sees everything above, including local.d. Meant for
