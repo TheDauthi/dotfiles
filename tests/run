@@ -95,6 +95,71 @@ backups=("$HOME"/.vimrc.20*)
 [[ "$(cat "${backups[0]}")" == "existing configuration" ]] || fail "Backup content changed"
 pass "unattended backup and replacement"
 
+# Integrated mode never takes ownership of application configuration.
+integrated_home="$test_root/integrated home"
+mkdir -p "$integrated_home/.shellrc"
+ln -s "$HOME/.shellrc/dotfiles" "$integrated_home/.shellrc/dotfiles"
+printf 'custom bash configuration\n' > "$integrated_home/.bashrc"
+printf 'custom vim configuration\n' > "$integrated_home/.vimrc"
+mkdir "$integrated_home/.tmuxrc"
+printf 'custom tmux configuration\n' > "$integrated_home/.tmuxrc/custom.conf"
+ln -s "$integrated_home/.bashrc" "$integrated_home/.zshrc"
+
+check_integrated_configuration() {
+  [[ ! -L "$integrated_home/.bashrc" ]] || fail "Integrated mode replaced bashrc"
+  [[ "$(cat "$integrated_home/.bashrc")" = "custom bash configuration" ]] || fail "Integrated mode changed bashrc"
+  [[ "$(cat "$integrated_home/.vimrc")" = "custom vim configuration" ]] || fail "Integrated mode changed vimrc"
+  [[ "$(readlink "$integrated_home/.zshrc")" = "$integrated_home/.bashrc" ]] || fail "Integrated mode replaced custom link"
+  [[ -d "$integrated_home/.tmuxrc" && ! -L "$integrated_home/.tmuxrc" ]] || fail "Integrated mode replaced tmuxrc directory"
+  [[ "$(cat "$integrated_home/.tmuxrc/custom.conf")" = "custom tmux configuration" ]] || fail "Integrated mode changed tmux configuration"
+  [[ ! -e "$integrated_home/.bash_profile" && ! -L "$integrated_home/.bash_profile" ]] || fail "Integrated mode created bash_profile"
+  [[ ! -e "$integrated_home/.tmux.conf" && ! -L "$integrated_home/.tmux.conf" ]] || fail "Integrated mode created tmux.conf"
+  local entry
+  for entry in bin init init.d login.d platform.d shell.conf.d shellrc.d; do
+    assert_link "$integrated_home/.shellrc/$entry"
+  done
+}
+
+run_logged env HOME="$integrated_home" bash install --integrate --minimal --yes </dev/null
+check_integrated_configuration
+grep -qx 'SHELLRC_INSTALL_MODE=integrated' "$integrated_home/.shellrc/local.d/settings.sh" || fail "Integration mode not saved"
+grep -Fq 'source "$HOME/.shellrc/init"' "$test_root/current.log" || fail "Missing integration instructions"
+pass "integrated installation preserves application configuration"
+
+cp "$integrated_home/.shellrc/local.d/settings.sh" "$test_root/integrated-settings.original"
+run_logged env HOME="$integrated_home" bash install --minimal --update --yes </dev/null
+check_integrated_configuration
+cmp "$test_root/integrated-settings.original" "$integrated_home/.shellrc/local.d/settings.sh" || fail "Integrated update changed settings"
+pass "integrated update respects saved mode"
+
+run_logged env HOME="$integrated_home" bash install --integrate --minimal --yes </dev/null
+cmp "$test_root/integrated-settings.original" "$integrated_home/.shellrc/local.d/settings.sh" || fail "Repeated integrated install changed settings"
+pass "repeated integrated installation preserves settings"
+
+run_logged env HOME="$integrated_home" LC_SHELLRC_TMUX_ATTACH=0 bash --noprofile --norc -c '
+  source "$HOME/.shellrc/init"
+  shellrc_load_features
+  typeset -f pathprepend >/dev/null && [ "$_shellrc_features_state" = ready ]
+'
+pass "integrated installation exposes public startup API"
+
+run_logged env HOME="$integrated_home" bash install --managed --minimal --yes </dev/null
+for entry in .bashrc .bash_profile .zshrc .vimrc .tmux.conf .tmuxrc; do
+  assert_link "$integrated_home/$entry"
+done
+grep -qx 'SHELLRC_INSTALL_MODE=managed' "$integrated_home/.shellrc/local.d/settings.sh" || fail "Managed mode not saved"
+pass "explicit switch to managed installation"
+
+run_logged env HOME="$integrated_home" bash install --integrate --minimal --yes </dev/null
+for entry in .bashrc .bash_profile .zshrc .vimrc .tmux.conf .tmuxrc; do
+  assert_link "$integrated_home/$entry"
+done
+run_logged env HOME="$integrated_home" bash install --update --minimal --yes </dev/null
+for entry in .bashrc .bash_profile .zshrc .vimrc .tmux.conf .tmuxrc; do
+  assert_link "$integrated_home/$entry"
+done
+pass "switch to integrated mode retains existing managed links"
+
 # Exercise the backup helper with a deterministic timestamp.
 (
   source .installer/lib/logging.lib.sh
