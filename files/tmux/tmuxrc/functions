@@ -53,7 +53,8 @@ _open_fpp() {
   local buffer_file="$1"
   trap 'rm -f -- "$buffer_file"' EXIT
   trap 'exit 1' HUP INT TERM
-  fpp < "$buffer_file"
+  # Preserve the original piped-input behavior of PathPicker.
+  cat "$buffer_file" | fpp
 }
 
 _show_bindings() {
@@ -81,15 +82,17 @@ _split_window() {
 
 # Capture all retained history and open it in a separate editor window.
 _edit_printscreen() {
-  local pane_id buffer_file
+  local pane_id buffer_file session_id
   pane_id="${1:-$(tmux display-message -p '#{pane_id}')}"
+  session_id="$(tmux display-message -p -t "$pane_id" '#{session_id}')" || return 1
+  [ -n "$session_id" ] || return 1
   buffer_file="$(mktemp)" || return 1
   if ! tmux capture-pane -t "$pane_id" -S - -p > "$buffer_file"; then
     rm -f -- "$buffer_file"
     return 1
   fi
 
-  if ! tmux new-window -n PRINTSCREEN -t "$pane_id" \
+  if ! tmux new-window -n PRINTSCREEN -t "$session_id:" \
       sh "$HOME/.tmuxrc/functions" _open_printscreen "$buffer_file"; then
     rm -f -- "$buffer_file"
     return 1
