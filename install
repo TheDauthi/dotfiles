@@ -3,7 +3,6 @@
 # Absolute, because the steps below change directory
 SCRIPT_PATH="$(cd "$(dirname "$0")" && pwd)"
 
-source "${SCRIPT_PATH}/.installer/lib/path.lib.sh"
 source "${SCRIPT_PATH}/.installer/lib/logging.lib.sh"
 source "${SCRIPT_PATH}/.installer/lib/install.lib.sh"
 source "${SCRIPT_PATH}/.installer/lib/settings.lib.sh"

@@ -149,9 +149,7 @@ install_dotfile_links() {
   for filemap in "${DOTMAP[@]}"; do
     DEST="${filemap%%=*}"
     SRC="${filemap#*=}"
-    DOTFILE="${SHELLRC_PATH}/dotfiles/${SRC}"
-    DOTFILE=$(real_to_abspath "${HOME}" "${DOTFILE}")
-    link_file "${DOTFILE}" "${DEST}"
+    link_file ".shellrc/dotfiles/${SRC}" "${DEST}"
   done
 }
 
