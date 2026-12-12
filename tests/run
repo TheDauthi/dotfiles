@@ -122,6 +122,57 @@ mv files/vim/vimrc.test-hidden files/vim/vimrc
 grep -q 'Missing link source:' "$test_root/current.log" || fail "Missing source diagnostic"
 pass "missing source fails installation"
 
+# Inject failures rather than relying on permissions (which root can bypass).
+mkdir "$test_root/filesystem-failures"
+printf 'source\n' > "$test_root/filesystem-failures/source"
+printf 'original\n' > "$test_root/filesystem-failures/destination"
+
+if (
+  source .installer/lib/logging.lib.sh
+  source .installer/lib/install.lib.sh
+  cd "$test_root/filesystem-failures"
+  backup_all=true
+  overwrite_all=false
+  mv() { return 1; }
+  ln() { touch unexpected-link; return 1; }
+  link_file source destination
+) >"$test_root/current.log" 2>&1; then
+  fail "Installer accepted a failed backup"
+fi
+grep -q 'Cannot back up destination' "$test_root/current.log" || fail "Missing backup failure diagnostic"
+[[ "$(cat "$test_root/filesystem-failures/destination")" == original ]] || fail "Original file changed"
+[[ ! -e "$test_root/filesystem-failures/unexpected-link" ]] || fail "Link attempted after failed backup"
+pass "failed backup preserves original"
+
+if (
+  source .installer/lib/logging.lib.sh
+  source .installer/lib/install.lib.sh
+  cd "$test_root/filesystem-failures"
+  overwrite_all=true
+  rm() { return 1; }
+  ln() { touch unexpected-link; return 1; }
+  link_file source destination
+) >"$test_root/current.log" 2>&1; then
+  fail "Installer accepted a failed removal"
+fi
+grep -q 'Cannot remove destination' "$test_root/current.log" || fail "Missing removal failure diagnostic"
+[[ "$(cat "$test_root/filesystem-failures/destination")" == original ]] || fail "Original file changed"
+[[ ! -e "$test_root/filesystem-failures/unexpected-link" ]] || fail "Link attempted after failed removal"
+pass "failed removal preserves original"
+
+if (
+  source .installer/lib/logging.lib.sh
+  source .installer/lib/install.lib.sh
+  cd "$test_root/filesystem-failures"
+  ln() { return 1; }
+  link_file source new-link
+) >"$test_root/current.log" 2>&1; then
+  fail "Installer accepted a failed symlink operation"
+fi
+grep -q 'Cannot link source to new-link' "$test_root/current.log" || fail "Missing symlink failure diagnostic"
+[[ ! -e "$test_root/filesystem-failures/new-link" && ! -L "$test_root/filesystem-failures/new-link" ]] || fail "Unexpected link"
+pass "failed symlink creation fails installation"
+
 # Run an interactive shell without a terminal; auto-attach is disabled too.
 for shell in bash zsh; do
   if ! command -v "$shell" >/dev/null 2>&1; then
