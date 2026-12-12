@@ -1,3 +1,20 @@
+# Prefer an existing or system-provided Git completion.
+command -v git >/dev/null 2>&1 || return 0
+_shellrc_has_bash_completion git && return 0
+
+# Git packages sometimes ship a standalone script outside bash-completion.
+for _git_completion_file in \
+    "${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/etc/bash_completion.d/git-completion.bash}" \
+    "${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/share/bash-completion/completions/git}" \
+    /usr/share/git/completion/git-completion.bash \
+    /usr/local/etc/bash_completion.d/git-completion.bash; do
+  [ -n "$_git_completion_file" ] && [ -r "$_git_completion_file" ] || continue
+  source "$_git_completion_file"
+  complete -p git >/dev/null 2>&1 && break
+done
+unset _git_completion_file
+complete -p git >/dev/null 2>&1 && return 0
+
 # bash/zsh completion support for core Git.
 #
 # Copyright (C) 2006,2007 Shawn O. Pearce <spearce@spearce.org>

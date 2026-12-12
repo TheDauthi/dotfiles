@@ -7,4 +7,4 @@ _upto_bash() {
     COMPREPLY=($(compgen -W "$d" -- "$cur"))
 }
 
-complete -F _upto_bash upto
+complete -p upto >/dev/null 2>&1 || complete -F _upto_bash upto

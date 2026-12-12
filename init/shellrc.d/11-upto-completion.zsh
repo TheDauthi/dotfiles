@@ -7,4 +7,5 @@ _upto_zsh()
     compadd -V 'Parent Dirs' -- "${(Oa)parents[@]}";
 }
 
-compdef _upto_zsh upto
+(( $+functions[compdef] )) || return 0
+(( $+_comps[upto] )) || compdef _upto_zsh upto

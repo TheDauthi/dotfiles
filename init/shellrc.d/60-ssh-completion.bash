@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Bash completion support for ssh.
 
-export COMP_WORDBREAKS=${COMP_WORDBREAKS/\:/}
+command -v ssh >/dev/null 2>&1 || return 0
+_shellrc_has_bash_completion ssh && return 0
 
 _sshcomplete() {
     local CURRENT_PROMPT="${COMP_WORDS[COMP_CWORD]}"
