@@ -173,6 +173,10 @@ grep -q 'Cannot link source to new-link' "$test_root/current.log" || fail "Missi
 [[ ! -e "$test_root/filesystem-failures/new-link" && ! -L "$test_root/filesystem-failures/new-link" ]] || fail "Unexpected link"
 pass "failed symlink creation fails installation"
 
+# Optional-tool tests use synthetic executables and no network.
+run_logged bash tests/tools
+pass "optional tool management"
+
 # Run an interactive shell without a terminal; auto-attach is disabled too.
 for shell in bash zsh; do
   if ! command -v "$shell" >/dev/null 2>&1; then
