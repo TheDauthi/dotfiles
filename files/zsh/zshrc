@@ -66,8 +66,7 @@ if [ -n "$ZSH" ] && [ -e "$ZSH/oh-my-zsh.sh" ]; then
   source "$ZSH/oh-my-zsh.sh"
 fi
 
-# platform.d/<name> without the version: darwin (not darwin23), linux-gnu, cygwin
-_load_shellrc_path shellrc.d "platform.d/${OSTYPE%%[0-9]*}" local.d login.d
+shellrc_load
 
 # You may need to manually set your language environment
 # export LANG=en_US.UTF-8

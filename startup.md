@@ -1,4 +1,38 @@
-shellrc startup order
+# Shellrc startup order
+
+## Integrating with your own Bash or Zsh configuration
+
+Source the bootstrap, then load the features and login modules:
+
+```sh
+source "$HOME/.shellrc/init"
+shellrc_load
+```
+
+For more control, place your own plugin setup after the bootstrap, then
+load features and apply final overrides before login:
+
+```sh
+source "$HOME/.shellrc/init"
+# Your plugin or framework initialization here.
+shellrc_load_features
+# Your final overrides here.
+shellrc_login
+```
+
+`shellrc_login` also loads features if needed. `shellrc_load` loads both
+phases in one discovery pass when neither has run. Each phase runs at most
+once per shell, including recursive calls. These functions are intended for
+interactive shell startup. Automatic tmux attachment remains enabled by
+default; set `SHELLRC_TMUX_ATTACH=0` in machine settings or a local override,
+or use `LC_SHELLRC_TMUX_ATTACH=0` for a connection. Login may block until
+attachment ends, so keep it last.
+
+The managed startup files use the same API. They still configure optional
+oh-my-zsh themselves. Individual module defaults (including prompt ownership)
+are being reviewed separately.
+
+## Load order
 
 Each interactive shell (.bashrc / .zshrc) runs these in order:
 

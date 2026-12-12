@@ -7,5 +7,4 @@ fi
 
 source "$HOME/.shellrc/init"
 
-# platform.d/<name> without the version: darwin (not darwin23), linux-gnu, cygwin
-_load_shellrc_path shellrc.d "platform.d/${OSTYPE%%[0-9]*}" local.d login.d
+shellrc_load

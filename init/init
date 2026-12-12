@@ -218,4 +218,39 @@ _init_shellrc() {
   _shellrc_bootstrap_state=ready
 }
 
+# Public entry points. The usual full load shares a discovery pass;
+# callers needing an intervening configuration step can split the phases.
+shellrc_load_features() {
+  [ "$_shellrc_bootstrap_state" = ready ] || return 0
+  [ -z "${_shellrc_features_state:-}" ] || return 0
+  _shellrc_features_state=loading
+  _load_shellrc_path shellrc.d "platform.d/${OSTYPE%%[0-9]*}" local.d
+  _shellrc_features_state=ready
+}
+
+shellrc_login() {
+  [ "$_shellrc_bootstrap_state" = ready ] || return 0
+  [ -z "${_shellrc_login_state:-}" ] || return 0
+  shellrc_load_features
+  [ "$_shellrc_features_state" = ready ] || return 0
+  [ -z "${_shellrc_login_state:-}" ] || return 0
+  _shellrc_login_state=loading
+  _load_shellrc_path login.d
+  _shellrc_login_state=ready
+}
+
+shellrc_load() {
+  [ "$_shellrc_bootstrap_state" = ready ] || return 0
+  if [ -n "${_shellrc_features_state:-}" ]; then
+    shellrc_login
+    return
+  fi
+
+  _shellrc_features_state=loading
+  _shellrc_login_state=loading
+  _load_shellrc_path shellrc.d "platform.d/${OSTYPE%%[0-9]*}" local.d login.d
+  _shellrc_features_state=ready
+  _shellrc_login_state=ready
+}
+
 _init_shellrc
