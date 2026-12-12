@@ -33,6 +33,7 @@ _load_shellrc_path()
         "$_shellrc_group/"*) ;;
         *) continue ;;
       esac
+      [ "$_shellrc_file" != "$HOME/.shellrc/local.d/settings.sh" ] || continue
       [ -f "$_shellrc_file" ] || continue
       source "$_shellrc_file"
     done
@@ -188,9 +189,8 @@ _load_environment_init() {
 
 ###
 # Machine settings (the SHELLRC_* switches) live in local.d/settings.sh.
-# They're loaded first, so every later step sees them; the normal local.d
-# pass loads the file again later, which is harmless (it only sets
-# variables).
+# Loaded once during bootstrap; the module loader skips this exact path.
+# Callers can override settings after bootstrap without them being reset.
 _load_settings() {
   local _settings="${HOME}/.shellrc/local.d/settings.sh"
   [ -f "${_settings}" ] && source "${_settings}"

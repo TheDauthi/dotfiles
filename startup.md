@@ -77,8 +77,11 @@ Machine-specific config, loaded after platform.d so it wins.
 
 `local.d/settings.sh` is special: it holds the `SHELLRC_*` switches
 (tmux attach and mode, editor, package groups, GNU tools on macOS) and is
-also loaded first of all by init/init, so even the earliest steps see them.
-The installer creates a commented template and reads it too.
+loaded once by init/init, so even the earliest steps see them. The normal
+local.d module pass skips this file. Settings assigned by your own startup
+file after bootstrap take precedence over machine settings; other local.d
+modules still run later and can override them. The installer creates a
+commented template and reads it separately.
 
 ## login.d
 

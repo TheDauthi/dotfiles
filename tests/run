@@ -318,6 +318,27 @@ for shell in bash zsh; do
     cat "$test_root/current.log"
   fi
 done
+# Verify settings execute once and do not reset a caller's later override.
+cp "$HOME/.shellrc/local.d/settings.sh" "$test_root/settings.before-precedence"
+printf '%s\n' 'SHELLRC_SETTINGS_COUNT=$((${SHELLRC_SETTINGS_COUNT:-0} + 1))' 'SHELLRC_SETTINGS_TEST=machine' >> "$HOME/.shellrc/local.d/settings.sh"
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  case "$shell" in
+    bash) startup_command=(bash --noprofile --norc -ic) ;;
+    zsh) startup_command=(zsh -f -ic) ;;
+  esac
+  run_logged "${startup_command[@]}" '
+    source "$HOME/.shellrc/init"
+    [ "$SHELLRC_SETTINGS_COUNT" = 1 ] && [ "$SHELLRC_SETTINGS_TEST" = machine ] || exit 1
+    SHELLRC_SETTINGS_TEST=caller
+    shellrc_load
+    source "$HOME/.shellrc/init"
+    [ "$SHELLRC_SETTINGS_COUNT" = 1 ] && [ "$SHELLRC_SETTINGS_TEST" = caller ]
+  ' </dev/null
+  pass "$shell settings precedence"
+done
+mv "$test_root/settings.before-precedence" "$HOME/.shellrc/local.d/settings.sh"
+
 # Exercise the public API without the managed startup files.
 printf '%s\n' 'SHELLRC_API_FEATURE_COUNT=$((${SHELLRC_API_FEATURE_COUNT:-0} + 1))' 'shellrc_load_features' 'shellrc_load' 'shellrc_login' > "$HOME/.shellrc/local.d/99-api-test.sh"
 printf '%s\n' 'SHELLRC_API_LOGIN_COUNT=$((${SHELLRC_API_LOGIN_COUNT:-0} + 1))' 'SHELLRC_API_LOGIN_OVERRIDE=${SHELLRC_API_OVERRIDE:-unset}' 'shellrc_load' 'shellrc_login' > "$HOME/.shellrc/login.d/99-api-test.sh"
