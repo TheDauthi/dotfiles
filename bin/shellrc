@@ -39,6 +39,9 @@ Commands:
                       --print only prints the command.
   tools               Fetch any missing or too-old optional tools
                       (fzf, fasd, fpp) into ~/.shellrc/opt.
+  install <component> Install shellrc's bash, zsh, vim or tmux configuration.
+                      Tmux includes TPM and plugins. oh-my-zsh installs
+                      the framework independently. -y backs up conflicts.
   install <language>  Set up a language's version manager (ruby: rbenv,
                       python: pyenv, node: nodenv, perl: plenv), offer
                       its build packages, and offer to build the latest
@@ -106,6 +109,16 @@ _shellrc_cmd_tools() {
 }
 
 _shellrc_cmd_install() {
+  # Application and language setup use separate installers, preserving
+  # the existing language installer argument handling.
+  local argument
+  for argument in "$@"; do
+    case "$argument" in
+      bash|zsh|vim|tmux|oh-my-zsh)
+        exec bash "${DOTFILES}/install.d/component" "$@"
+        ;;
+    esac
+  done
   exec bash "${DOTFILES}/install.d/lang" "$@"
 }
 

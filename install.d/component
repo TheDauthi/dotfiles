@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Explicit opt-in to an application configuration, independent of install mode.
+SCRIPT_PATH="$(cd "$(dirname "$0")/.." && pwd)"
+SHELLRC_PATH="$HOME/.shellrc"
+
+source "$SCRIPT_PATH/.installer/lib/logging.lib.sh"
+source "$SCRIPT_PATH/.installer/lib/install.lib.sh"
+source "$SCRIPT_PATH/.installer/lib/settings.lib.sh"
+source "$SCRIPT_PATH/.installer/lib/tmux.lib.sh"
+source "$SCRIPT_PATH/.installer/lib/zsh.lib.sh"
+
+component=
+install_mode=install
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -y|--yes) backup_all=true; TOOLS_ASSUME_YES=true ;;
+    bash|zsh|vim|tmux|oh-my-zsh)
+      [[ -z "$component" ]] || fail "Specify one component at a time"
+      component="$1"
+      ;;
+    *) fail "Unknown component option: $1" ;;
+  esac
+  shift
+done
+[[ -n "$component" ]] || fail "Specify bash, zsh, vim, tmux or oh-my-zsh"
+
+mkdir -p "$SHELLRC_PATH/local.d" || fail "Cannot create settings directory"
+initialize_settings
+resolve_install_mode ""
+
+if [[ "$component" == oh-my-zsh ]]; then
+  install_oh_my_zsh
+  exit $?
+fi
+
+install_component_links "$component"
+component_links_installed "$component" || fail "Some $component configuration links were skipped; ownership not recorded"
+persist_managed_component "$component"
+case "$component" in
+  tmux) install_tmux_plugins ;;
+  zsh) offer_oh_my_zsh ;;
+esac
+success "Configured $component"

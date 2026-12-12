@@ -26,9 +26,21 @@ offer_oh_my_zsh() {
     return
   fi
 
-  if git clone -q --depth 1 "${url}" "${HOME}/.oh-my-zsh"; then
-    success "Installed oh-my-zsh; new zsh shells will use it"
+  install_oh_my_zsh
+}
+
+install_oh_my_zsh() {
+  if [[ -n "${ZSH:-}" && -e "${ZSH}/oh-my-zsh.sh" ]] ||
+      [[ -e "${HOME}/.oh-my-zsh/oh-my-zsh.sh" || -e "${SHELLRC_PATH}/oh-my-zsh/oh-my-zsh.sh" ]]; then
+    success "oh-my-zsh is already installed"
+    return 0
+  fi
+  command -v zsh >/dev/null 2>&1 || fail "Install zsh before installing oh-my-zsh"
+  command -v git >/dev/null 2>&1 || fail "Installing oh-my-zsh requires git"
+  if git clone -q --depth 1 https://github.com/ohmyzsh/ohmyzsh.git "${HOME}/.oh-my-zsh"; then
+    success "Installed oh-my-zsh; new managed zsh shells will use it"
   else
-    info "Couldn't clone oh-my-zsh; to try again: git clone ${url} ~/.oh-my-zsh"
+    info "Couldn't clone oh-my-zsh"
+    return 1
   fi
 }

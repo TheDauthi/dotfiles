@@ -24,6 +24,16 @@ Use `--managed` to return to managed installation. Switching to integrated
 mode does not remove existing managed links; replace them yourself if desired.
 See [startup.md](startup.md) for split initialization and feature settings.
 
+Explicitly opt into application configurations with `shellrc install bash`,
+`shellrc install zsh`, `shellrc install vim` or `shellrc install tmux`.
+Tmux includes TPM and its configured plugins; Zsh offers oh-my-zsh.
+Use `shellrc install oh-my-zsh` to install that framework independently.
+These commands preserve the usual conflict handling (`--yes` backs up
+conflicting files). Successfully linked components are recorded in
+`SHELLRC_MANAGED_COMPONENTS` and maintained by later updates, even in
+integrated mode. Remove a component from that setting to stop managing it
+in integrated mode; existing files and links are not removed.
+
 Existing configuration is preserved in unattended installations unless `--yes` is supplied, in which case conflicting files are backed up before replacement. Already-correct links are left alone. Interactive installation asks how to handle conflicts.
 
 My dotfiles should work on OSX, linux, and Cygwin.  They're based on a fairly bare-bones Debian setup, as that's what I spend most of my time inside.  On OSX, I use [brew](http://brew.sh), and as much of the GNU userland as possible.  I use zsh with oh-my-zsh, but this setup also supports bash/bash-completion if zsh is not installed. On OSX, I install the GNU toolset in place of most of the BSD ones. I test with BSD, but the GNU toolchain is more familiar to me.

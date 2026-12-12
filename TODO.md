@@ -10,7 +10,7 @@
 
 ## Installer
 
-- Add explicit post-install shellrc setup commands for optional oh-my-zsh, tmux plugins and application integration, so integrated users can opt in without changing installation ownership.
+- Consider an extras-oriented installation profile composed from existing component, package and optional-tool installers. Define its scope before enabling additional setup or language builds.
 
 - Consider locking concurrent installer invocations and, separately, parallel dependency installation. Both are deferred.
 
