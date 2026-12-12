@@ -278,6 +278,31 @@ for shell in bash zsh; do
     rm -rf "$fixture"
   ' </dev/null
   pass "$shell recursive module load order"
+  run_logged "$shell" -ic '
+    fixture="$HOME/.shellrc"
+    mkdir -p "$fixture/z-loader/20-dir/10-nested" "$fixture/z-loader/30-other/01-nested" "$fixture/a-loader" || exit 1
+    for module in "z-loader/20-dir.sh" "z-loader/20-dir/10-nested/05-first.sh" "z-loader/20-dir/90-last.sh" "z-loader/30-other/01-nested/01-first.sh" "z-loader/30-other/10 My Tools [literal].sh" "a-loader/01-first.sh"; do
+      printf "%s\n" "printf \"%s\\n\" \"$module\" >> \"\$HOME/combined-loader.log\"" > "$fixture/$module"
+    done
+    expected="$(for group in z-loader a-loader; do
+      find -L "$fixture/$group" -type f | sort
+    done)"
+    expected_order=""
+    while IFS= read -r module; do
+      label="${module#"$fixture/"}"
+      expected_order="${expected_order:+$expected_order
+}$label"
+    done <<< "$expected"
+    rm -f "$HOME/combined-loader.log"
+    _load_shellrc_path z-loader nonexistent-loader a-loader
+    actual_order="$(cat "$HOME/combined-loader.log")"
+    if [ "$actual_order" != "$expected_order" ]; then
+      printf "Expected:\n%s\nActual:\n%s\n" "$expected_order" "$actual_order"
+      exit 1
+    fi
+    rm -rf "$fixture/z-loader" "$fixture/a-loader"
+  ' </dev/null
+  pass "$shell combined module groups and whitespace"
   if [[ "$verbose" == true ]]; then
     cat "$test_root/current.log"
   fi

@@ -5,9 +5,7 @@ if [[ $- != *i* ]] ; then
   return
 fi
 
-source $HOME/.shellrc/init
+source "$HOME/.shellrc/init"
 
 # platform.d/<name> without the version: darwin (not darwin23), linux-gnu, cygwin
-for _shell_path in shellrc.d "platform.d/${OSTYPE%%[0-9]*}" local.d login.d; do
-    _load_shellrc_path $_shell_path
-done
+_load_shellrc_path shellrc.d "platform.d/${OSTYPE%%[0-9]*}" local.d login.d

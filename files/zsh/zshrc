@@ -1,6 +1,6 @@
 # Initialize shellrc
 
-source $HOME/.shellrc/init
+source "$HOME/.shellrc/init"
 
 # oh-my-zsh is optional: used when installed, everything works without it.
 # Looked for in $ZSH, then its usual place, then the old ~/.shellrc one.
@@ -63,13 +63,11 @@ plugins=(${=SHELLRC_OMZ_PLUGINS:-git sublime dircycle})
 # export MANPATH="/usr/local/man:$MANPATH"
 
 if [ -n "$ZSH" ] && [ -e "$ZSH/oh-my-zsh.sh" ]; then
-  source $ZSH/oh-my-zsh.sh
+  source "$ZSH/oh-my-zsh.sh"
 fi
 
 # platform.d/<name> without the version: darwin (not darwin23), linux-gnu, cygwin
-for _shell_path in shellrc.d "platform.d/${OSTYPE%%[0-9]*}" local.d login.d; do
-  _load_shellrc_path $_shell_path
-done
+_load_shellrc_path shellrc.d "platform.d/${OSTYPE%%[0-9]*}" local.d login.d
 
 # You may need to manually set your language environment
 # export LANG=en_US.UTF-8

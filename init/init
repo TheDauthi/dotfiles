@@ -6,24 +6,40 @@
 # shell.d/init.$RUNNING_SHELL
 
 ###
-# Loads files in the given shellrc path that can are compatabible with the current environment
+# Discover modules in one pass, then load each group in caller order.
+# Groups must be distinct, non-overlapping directories relative to ~/.shellrc.
+# Sort complete paths, not basenames or individual directory entries.
 _load_shellrc_path()
 {
-    local _shellrc_path="${HOME}/.shellrc/$1"
-    local -a files
+  local _shellrc_group _shellrc_file
+  local -a _shellrc_groups _shellrc_files
+  _shellrc_groups=()
+  _shellrc_files=()
 
-    if [[ ! -e "${_shellrc_path}" ]]; then
-      return 0
-    fi
+  for _shellrc_group in "$@"; do
+    [ -d "$HOME/.shellrc/$_shellrc_group" ] || continue
+    _shellrc_groups+=("$HOME/.shellrc/$_shellrc_group")
+  done
+  [ "${#_shellrc_groups[@]}" -gt 0 ] || return 0
 
-    local shellregex=$(_build_load_regex)
+  while IFS= read -r _shellrc_file; do
+    _shellrc_files+=("$_shellrc_file")
+  done < <(
+    find -L "${_shellrc_groups[@]}" -type f \
+      \( -name '*.sh' -o -name "*.$RUNNING_SHELL" \) | sort
+  )
 
-    files=( $(find -L "${_shellrc_path}" | grep -E "$shellregex" | sort) )
-
-    for file in "${files[@]}"; do
-      [ -e "${file}" ] || continue
-      source "${file}"
+  for _shellrc_group in "${_shellrc_groups[@]}"; do
+    for _shellrc_file in "${_shellrc_files[@]}"; do
+      case "$_shellrc_file" in
+        "$_shellrc_group/"*) ;;
+        *) continue ;;
+      esac
+      [ -f "$_shellrc_file" ] || continue
+      source "$_shellrc_file"
     done
+  done
+  return 0
 }
 
 ###
