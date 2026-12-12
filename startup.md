@@ -114,6 +114,15 @@ from adding color options; it does not erase existing preferences. Listing
 aliases share the detected GNU or BSD ls color option, or use no color
 option if neither is supported.
 
+## Command replacements and wrappers
+
+Prefer Perl rename (`prename`) when available, unless a caller already has
+a rename alias or function. Shellrc no longer maps ack to ag. Bash mount
+formatting requires column and leaves existing aliases/functions alone.
+`SHELLRC_SUDO_PRESERVE_ENV=1` (default) adds TMUX and SSH_AUTH_SOCK to sudo's
+preserve-env list, subject to sudo policy; set it to `0` to disable the
+wrapper. Existing sudo aliases and functions are preserved.
+
 ## login.d
 
 Loaded last, so it sees everything above, including local.d. Meant for

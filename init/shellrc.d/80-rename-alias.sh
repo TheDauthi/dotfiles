@@ -2,5 +2,5 @@
 # ship util-linux's simpler rename under that name; the perl one (EPEL) is
 # installed as prename.
 if command -v prename >/dev/null 2>&1; then
-  alias rename='prename'
+  _shellrc_default_alias rename prename
 fi

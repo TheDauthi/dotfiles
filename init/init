@@ -203,13 +203,17 @@ __is_callable() {
 	return $?
 }
 
+# True when the caller already owns a command name in the shell.
+_shellrc_has_command_override() {
+  alias -- "$1" >/dev/null 2>&1 || typeset -f -- "$1" >/dev/null 2>&1
+}
+
 # Supply a convenience alias without shadowing an existing alias or function.
 _shellrc_default_alias() {
   local alias_name="$1"
   local alias_definition="$2"
 
-  alias -- "$alias_name" >/dev/null 2>&1 && return 0
-  typeset -f -- "$alias_name" >/dev/null 2>&1 && return 0
+  _shellrc_has_command_override "$alias_name" && return 0
   alias -- "$alias_name=$alias_definition"
 }
 
