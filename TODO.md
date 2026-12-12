@@ -1,0 +1,11 @@
+# Deferred modernization work
+
+## Tmux and clipboard
+
+- Audit clipboard integration, including `init/shellrc.d/06-clip.sh`, tmux copy-mode bindings, and copy-last behavior. The implementation dates back to tmux 1.6 workarounds. Check native clipboard support, OSC 52, SSH clients, and local clipboard providers before replacing anything; retain compatibility with the supported tmux version floor.
+- Identify which tmux bindings actually require shell emacs editing mode today. Keep the default enabled and make it configurable; revisit the requirement after auditing the bindings.
+- Preserve grouped sessions and existing keybindings unless a change is explicitly agreed.
+
+## Installer
+
+- Consider locking concurrent installer invocations and, separately, parallel dependency installation. Both are deferred.
