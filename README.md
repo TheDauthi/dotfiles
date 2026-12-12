@@ -7,6 +7,8 @@ git clone https://github.com/TheDauthi/dotfiles.git ~/.shellrc/dotfiles && bash 
 
 For a core-only installation, run `bash ~/.shellrc/dotfiles/install --minimal`. This skips optional downloads, package offers, and Git configuration changes.
 
+Existing configuration is preserved in unattended installations unless `--yes` is supplied, in which case conflicting files are backed up before replacement. Already-correct links are left alone. Interactive installation asks how to handle conflicts.
+
 My dotfiles should work on OSX, linux, and Cygwin.  They're based on a fairly bare-bones Debian setup, as that's what I spend most of my time inside.  On OSX, I use [brew](http://brew.sh), and as much of the GNU userland as possible.  I use zsh with oh-my-zsh, but this setup also supports bash/bash-completion if zsh is not installed. On OSX, I install the GNU toolset in place of most of the BSD ones. I test with BSD, but the GNU toolchain is more familiar to me.
 
 On macOS, install [Homebrew](https://brew.sh) yourself first; the installer never installs or upgrades it. With brew present, the installer offers the package groups (including `gnu`: coreutils, findutils, sed, grep, awk) and asks once whether the GNU tools should go ahead of the BSD ones (`SHELLRC_GNU_TOOLS` in `~/.shellrc/local.d/settings.sh`). Homebrew's environment is set up for you even if your profile doesn't run `brew shellenv`.

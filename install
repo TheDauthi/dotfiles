@@ -24,7 +24,7 @@ minimal=false
 
 while [[ $# -gt 0 ]]; do
   case $1 in
-    -y|--yes)  overwrite_all="true"; TOOLS_ASSUME_YES="true" ;;
+    -y|--yes)  backup_all="true"; TOOLS_ASSUME_YES="true" ;;
     --update)  install_mode="update" ;;
     --minimal) minimal=true ;;
     *)         fail "Unknown option: $1 (supported: -y|--yes, --update, --minimal)" ;;
