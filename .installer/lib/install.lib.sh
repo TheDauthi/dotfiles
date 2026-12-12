@@ -105,3 +105,46 @@ _link_file() {
   return $_skip
 }
 
+install_shellrc_links() {
+  cd "${SHELLRC_PATH}" || fail "Cannot cd to ${SHELLRC_PATH}"
+
+  link_file "dotfiles/bin" "bin"
+
+  declare -a paths=("init" "init.d" "login.d" "platform.d" "shell.conf.d" "shellrc.d" )
+
+  for path in "${paths[@]}"; do
+    link_file "dotfiles/init/${path}" "${path}"
+  done
+}
+
+install_dotfile_links() {
+  cd "${HOME}" || fail "Cannot cd to ${HOME}"
+
+  declare -a DOTMAP=(
+    ".bashrc=files/bash/bashrc"
+    ".bash_profile=files/bash/bash_profile"
+    ".zshrc=files/zsh/zshrc"
+    ".vimrc=files/vim/vimrc"
+    ".tmux.conf=files/tmux/tmux.conf"
+    ".tmuxrc=files/tmux/tmuxrc"
+  )
+
+  for filemap in "${DOTMAP[@]}"; do
+    DEST="${filemap%%=*}"
+    SRC="${filemap#*=}"
+    DOTFILE="${SHELLRC_PATH}/dotfiles/${SRC}"
+    DOTFILE=$(real_to_abspath "${HOME}" "${DOTFILE}")
+    link_file "${DOTFILE}" "${DEST}"
+  done
+}
+
+remove_legacy_plugin_links() {
+  # Bundled plugins (fasd, fzf, PathPicker) moved to tools.d. Remove the
+  # links older installs made to them; nothing else in plugins/ is touched.
+  for link in "${SHELLRC_PATH}/plugins"/*; do
+    [[ -L "$link" ]] || continue
+    [[ "$(readlink "$link")" == ../dotfiles/files/plugins/* ]] || continue
+    unlink "$link"
+    success "Removed old plugin link $(basename "$link")"
+  done
+}
