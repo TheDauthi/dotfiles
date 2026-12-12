@@ -1,32 +1,67 @@
 #!/usr/bin/env sh
 
+# A live placeholder preserves the original layout. Store its relationship
+# with the real pane on both windows, using options available in tmux 2.7.
 _maximize_pane() {
-  local current_session=${1:-$(tmux display -p '#{session_name}')} #'
-  local current_pane=${2:-$(tmux display -p '#{pane_id}')}         #'
-
-  local dead_panes=$(tmux list-panes -s -t "$current_session" -F '#{pane_dead} #{pane_id} #{pane_start_command}' | grep -o '^1 %.\+maximized.\+$' || true)
-  local restore=$(echo "$dead_panes" | sed -n -E -e "s/^1 $current_pane .+maximized.+'(%[0-9]+)'$/tmux swap-pane -s \1 -t $current_pane \; kill-pane -t $current_pane/p" -e "s/^1 (%[0-9]+) .+maximized.+'$current_pane'$/tmux swap-pane -s \1 -t $current_pane \; kill-pane -t \1/p")
-
-  if [ -z "$restore" ]; then
-    [ "$(tmux list-panes -t "$current_session:" | wc -l | sed 's/^ *//g')" -eq 1 ] && tmux display "Can't maximize with only one pane" && return
-    local window=$(tmux new-window -t "$current_session:" -P "exec maximized... 2> /dev/null & tmux setw -t \"$current_session:\" remain-on-exit on; printf \"Pane has been maximized, press <prefix>+ to restore. %s\" '$current_pane'")
-    window=${window%.*}
-
-    local guard=10
-    while [ x"$(tmux list-panes -t "$window" -F '#{session_name}:#{window_index} #{pane_dead}' 2>/dev/null)" != x"$window 1" ] && [ "$guard" -ne 0 ]; do
-      sleep 0.01
-      guard=$((guard - 1))
-    done
-    if [ "$guard" -eq 0 ]; then
-      tmux display 'Unable to maximize pane'
-      return 1
-    fi
-
-    new_pane=$(tmux display -t "$window" -p '#{pane_id}')
-    tmux setw -t "$window" remain-on-exit off \; swap-pane -s "$current_pane" -t "$new_pane"
-  else
-    $restore || { tmux display-message 'Unable to restore maximized pane'; return 1; }
+  local session="$1" pane="$2" window pair real placeholder origin destination
+  window="$(tmux display-message -p -t "$pane" '#{window_id}')" || return 1
+  pair="$(tmux show-options -wqv -t "$window" @shellrc_maximized_pair)"
+  if [ -n "$pair" ]; then
+    _restore_maximized_pane "$pane" "$pair"
+    return $?
   fi
+
+  if [ "$(tmux display-message -p -t "$pane" '#{window_panes}')" -le 1 ]; then
+    tmux display-message "Can't maximize with only one pane"
+    return 1
+  fi
+
+  placeholder="$(tmux new-window -d -P -F '#{pane_id}' -t "$session:" \
+    sh "$HOME/.tmuxrc/functions" _maximize_placeholder)" || return 1
+  destination="$(tmux display-message -p -t "$placeholder" '#{window_id}')" || return 1
+  pair="$pane $placeholder $window $destination"
+
+  # Record before swapping so an interrupted operation is identifiable.
+  tmux set-option -w -t "$window" @shellrc_maximized_pair "$pair" &&
+    tmux set-option -w -t "$destination" @shellrc_maximized_pair "$pair" &&
+    tmux swap-pane -d -s "$pane" -t "$placeholder" || {
+      tmux display-message 'Unable to maximize pane; inspect the placeholder before retrying'
+      return 1
+    }
+  tmux select-window -t "$session:$destination"
+  tmux select-pane -t "$pane"
+}
+
+_maximize_placeholder() {
+  printf '%s\n' 'Pane maximized. Press prefix + + to restore.'
+  # No shell prompt or command execution in the placeholder.
+  while IFS= read -r ignored; do :; done
+}
+
+_restore_maximized_pane() {
+  local selected="$1" pair="$2" real placeholder origin destination
+  local real_window placeholder_window
+  IFS=' ' read -r real placeholder origin destination <<EOF
+$pair
+EOF
+  case "$selected" in "$real"|"$placeholder") ;; *)
+    tmux display-message 'Restore from the maximized pane or its placeholder'
+    return 1 ;;
+  esac
+  real_window="$(tmux display-message -p -t "$real" '#{window_id}')" || return 1
+  placeholder_window="$(tmux display-message -p -t "$placeholder" '#{window_id}')" || return 1
+  if [ "$real_window" != "$destination" ] || [ "$placeholder_window" != "$origin" ] ||
+      [ "$(tmux show-options -wqv -t "$origin" @shellrc_maximized_pair)" != "$pair" ] ||
+      [ "$(tmux show-options -wqv -t "$destination" @shellrc_maximized_pair)" != "$pair" ]; then
+    tmux display-message 'Cannot restore: maximized pane or placeholder has moved'
+    return 1
+  fi
+  tmux swap-pane -d -s "$real" -t "$placeholder" || return 1
+  # Only kill the recorded placeholder after the successful swap.
+  tmux set-option -wu -t "$origin" @shellrc_maximized_pair
+  tmux set-option -wu -t "$destination" @shellrc_maximized_pair
+  tmux kill-pane -t "$placeholder" || return 1
+  tmux select-pane -t "$real"
 }
 
 # Join wrapped lines so PathPicker receives complete filenames.
