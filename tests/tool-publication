@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Exercise the real fetch, extraction and publication code without a network.
+set -e
+
+source .installer/lib/logging.lib.sh
+SHELLRC_PATH="$HOME/.shellrc"
+source .installer/lib/tools.lib.sh
+
+TOOL_COMMAND=publication-test
+TOOL_PATH=publication-test
+TOOL_KIND=asset-tarball
+TOOL_REPO=example/publication-test
+fixture="$HOME/publication-fixture"
+directory="$TOOLS_OPT/$TOOL_COMMAND"
+executable="$TOOLS_BIN/$TOOL_COMMAND"
+mkdir -p "$fixture/payload"
+
+tool_asset_name() { echo release.tar.gz; }
+tool_checksums_name() { echo checksums.txt; }
+
+failure_mode=""
+_tools_download() {
+  [[ "$failure_mode" != download ]] || return 1
+  cp "$fixture/${1##*/}" "$2"
+}
+
+make_checksum() {
+  (
+    cd "$fixture"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum release.tar.gz > checksums.txt
+    else
+      shasum -a 256 release.tar.gz > checksums.txt
+    fi
+  )
+}
+
+make_release() {
+  local version="$1" mode="${2:-valid}"
+  rm -f "$fixture/payload/$TOOL_PATH"
+  if [[ "$mode" != missing ]]; then
+    printf '#!/bin/sh\nprintf "%%s\\n" "%s"\n' "$version" > "$fixture/payload/$TOOL_PATH"
+    [[ "$mode" != valid ]] || chmod +x "$fixture/payload/$TOOL_PATH"
+  fi
+  tar -czf "$fixture/release.tar.gz" -C "$fixture/payload" .
+  make_checksum
+}
+
+assert_active() {
+  [[ "$(_tools_local_version)" == "$1" ]] || fail "Wrong active version: expected $1"
+  [[ "$("$executable")" == "$1" ]] || fail "Wrong executable output: expected $1"
+}
+
+assert_no_staging() {
+  local stage
+  for stage in "$directory"/.stage.*; do
+    [[ ! -e "$stage" && ! -L "$stage" ]] || fail "Leaked staging directory: $stage"
+  done
+}
+
+expect_failure() {
+  if _tools_fetch linux amd64 v2.0.0; then
+    fail "Unexpected successful fetch"
+  fi
+  assert_active 1.0.0
+  assert_no_staging
+}
+
+make_release 1.0.0
+_tools_fetch linux amd64 v1.0.0
+assert_active 1.0.0
+assert_no_staging
+
+make_release 2.0.0
+failure_mode=download
+expect_failure
+failure_mode=""
+
+printf 'corrupted archive\n' >> "$fixture/release.tar.gz"
+expect_failure
+
+printf 'invalid archive\n' > "$fixture/release.tar.gz"
+make_checksum
+expect_failure
+
+make_release 2.0.0 missing
+expect_failure
+make_release 2.0.0 nonexecutable
+expect_failure
+
+make_release 2.0.0
+(
+  _tools_replace_link() { return 1; }
+  expect_failure
+)
+[[ ! -e "$directory/2.0.0" ]] || fail "Unpublished version was not removed"
+
+_tools_fetch linux amd64 v2.0.0
+assert_active 2.0.0
+assert_no_staging
+[[ ! -e "$directory/1.0.0" ]] || fail "Obsolete version remains"
+
+# A same-version repair may use a different directory name internally.
+_tools_fetch linux amd64 v2.0.0
+assert_active 2.0.0
+assert_no_staging
+
+# Never replace an unrelated file in the command directory.
+unlink "$executable"
+printf 'unrelated file\n' > "$executable"
+make_release 3.0.0
+if _tools_fetch linux amd64 v3.0.0; then
+  fail "Replaced an unmanaged command"
+fi
+[[ "$(cat "$executable")" == "unrelated file" ]] || fail "Unmanaged command changed"
+[[ -x "$directory/current/$TOOL_PATH" ]] || fail "Previously published version lost"
+assert_no_staging
