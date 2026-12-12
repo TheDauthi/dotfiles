@@ -429,6 +429,38 @@ if command -v zsh >/dev/null 2>&1; then
   pass "zsh prompt selection and opt-outs"
 fi
 
+# Convenience aliases should not overwrite user aliases or functions.
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged "$shell" -c '
+    source "$HOME/.shellrc/init"
+    alias dt="custom-date"
+    json() { printf "%s\n" custom-json; }
+    alias GET="custom-get"
+    alias dkl="custom-docker"
+    source "$HOME/.shellrc/shellrc.d/65-date-aliases.sh"
+    source "$HOME/.shellrc/shellrc.d/70-docker-aliases.sh"
+    source "$HOME/.shellrc/shellrc.d/81-http-aliases.sh"
+    alias dt | command grep -q custom-date || exit 1
+    alias dkl | command grep -q custom-docker || exit 1
+    alias GET | command grep -q custom-get || exit 1
+    [ "$(json)" = custom-json ] || exit 1
+    if alias json >/dev/null 2>&1; then exit 1; fi
+    alias epoch >/dev/null && alias dcu >/dev/null && alias HEAD >/dev/null
+  '
+  pass "$shell convenience aliases preserve user definitions"
+done
+run_logged bash --noprofile --norc -c '
+  source "$HOME/.shellrc/init"
+  alias -- -="custom-back"
+  source "$HOME/.shellrc/shellrc.d/80-cd-aliases.bash"
+  alias -- - | command grep -q custom-back || exit 1
+  unalias -- -
+  source "$HOME/.shellrc/shellrc.d/80-cd-aliases.bash"
+  alias -- - | command grep -q "cd -"
+'
+pass "bash default alias supports dash names"
+
 # Progressive alias and color defaults.
 for shell in bash zsh; do
   command -v "$shell" >/dev/null 2>&1 || continue
