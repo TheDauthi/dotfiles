@@ -166,6 +166,9 @@ fzf-tmux exists), FZF_COMPLETION_TRIGGER, FZF_CTRL_T_OPTS, and the Zsh
 FZF_CTRL_R_OPTS. Existing values, including empty strings, are preserved.
 The defaults are assigned before the integration scripts are loaded.
 The ft alias and Bash tree completion also preserve existing definitions.
+Zsh retains its native Tab completion widget (including menu selection
+when configured). Fzf supplies Ctrl-R and Ctrl-T; shellrc no longer
+assigns an additional Ctrl-G completion binding.
 
 ## Fasd shortcuts
 

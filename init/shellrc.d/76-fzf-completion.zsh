@@ -25,8 +25,8 @@ else
 fi
 unset _fzf_integration _fzf_dir
 
-# Only where the completion script defined them
+# Keep native Zsh completion on Tab, including menu selection.
+# fzf still provides its file and history widgets on Ctrl-T and Ctrl-R.
 if (( $+widgets[fzf-completion] )) && [[ -n "${fzf_default_completion:-}" ]]; then
-  bindkey '^G' fzf-completion
-  bindkey '^I' $fzf_default_completion
+  bindkey '^I' "$fzf_default_completion"
 fi

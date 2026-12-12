@@ -582,6 +582,23 @@ for shell in bash zsh; do
   pass "$shell fzf preserves existing environment and alias"
 done
 
+# Preserve native Zsh Tab completion and the existing Ctrl-G binding.
+if command -v zsh >/dev/null 2>&1; then
+  run_logged zsh -f -c '
+    fzf() {
+      printf "%s\n" "fzf-completion() { :; }" \
+        "zle -N fzf-completion" \
+        "fzf_default_completion=expand-or-complete" \
+        "bindkey \"^I\" fzf-completion"
+    }
+    bindkey "^G" send-break
+    source "$HOME/.shellrc/shellrc.d/76-fzf-completion.zsh"
+    [[ "$(bindkey "^I")" == *" expand-or-complete" ]] &&
+      [[ "$(bindkey "^G")" == *" send-break" ]]
+  '
+  pass "zsh fzf retains native Tab and existing Ctrl-G"
+fi
+
 # Fzf integration can be skipped independently of callable helpers.
 for shell in bash zsh; do
   command -v "$shell" >/dev/null 2>&1 || continue

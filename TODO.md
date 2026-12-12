@@ -23,6 +23,6 @@
 ## Fasd and fzf
 
 - Evaluate alternatives to fasd only if they retain or improve multi-token partial path matching (`j tr co`), ranked directory jumps, interactive directory selection, and the file-opening `v` workflow. Keep fasd until a replacement is validated.
-- Verify Tab behavior across supported fzf versions before removing the additional Zsh Ctrl-G binding. Preserve Ctrl-R and Ctrl-T.
+- Native Zsh Tab completion is intentional (expand-or-complete and menu selection on Hades). Retain this behavior and Ctrl-R/Ctrl-T when reviewing completion integration. Validate older fzf versions separately.
 
 - Watch for recurrence of the transient missing fasd/j after upgrading Hades. Reinstall restored functionality; cause unknown, possibly an intermediate upgrade state. If it recurs, capture executable discovery, managed symlinks and versions before reinstalling.
