@@ -147,6 +147,14 @@ Set `SHELLRC_HISTORY=0` before feature loading to leave all history
 configuration alone. Stock numeric values cannot be distinguished from
 intentional choices of the same values; use the opt-out in that case.
 
+## Completion defaults
+
+Bash loads system bash-completion before shellrc completion definitions.
+Git and SSH prefer existing or system definitions, falling back to bundled
+scripts when unavailable. The shellrc upto command also preserves an
+existing completion registration. Zsh retains native completion initialization
+and bashcompinit for compatibility pending a consumer audit.
+
 ## login.d
 
 Loaded last, so it sees everything above, including local.d. Meant for

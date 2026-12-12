@@ -525,6 +525,52 @@ if command -v zsh >/dev/null 2>&1; then
   pass "zsh custom history settings and opt-out"
 fi
 
+# Existing and lazily loaded completion definitions take precedence.
+run_logged bash --noprofile --norc -c '
+  module_dir="$HOME/.shellrc/shellrc.d"
+  BASH_COMPLETION_VERSINFO=(2 0)
+  _completion_loader() {
+    case "$1" in
+      git|ssh) complete -W "system-completion" "$1"; return 124 ;;
+    esac
+    return 1
+  }
+  source "$module_dir/02-shell-completion.bash"
+  complete -W "custom-completion" git
+  complete -W "custom-upto" upto
+  original_wordbreaks="$COMP_WORDBREAKS"
+  source "$module_dir/60-git-completion.bash"
+  source "$module_dir/60-ssh-completion.bash"
+  source "$module_dir/11-upto-completion.bash"
+  [[ "$(complete -p git)" == *custom-completion* ]] || exit 1
+  [[ "$(complete -p upto)" == *custom-upto* ]] || exit 1
+  if command -v ssh >/dev/null; then
+    [[ "$(complete -p ssh)" == *system-completion* ]] || exit 1
+  fi
+  [ "$COMP_WORDBREAKS" = "$original_wordbreaks" ] || exit 1
+  if command -v git >/dev/null; then
+    complete -r git
+    source "$module_dir/60-git-completion.bash"
+    [[ "$(complete -p git)" == *system-completion* ]] || exit 1
+  fi
+'
+pass "bash completion preserves existing and lazy system definitions"
+
+if command -v zsh >/dev/null 2>&1; then
+  run_logged zsh -f -c '
+    module_dir="$HOME/.shellrc/shellrc.d"
+    typeset -gA _comps
+    compdef() { _comps[$2]="$1"; }
+    _comps[upto]=_custom_upto
+    source "$module_dir/11-upto-completion.zsh"
+    [[ "$_comps[upto]" = _custom_upto ]] || exit 1
+    unset "_comps[upto]"
+    source "$module_dir/11-upto-completion.zsh"
+    [[ "$_comps[upto]" = _upto_zsh ]]
+  '
+  pass "zsh upto completion preserves existing registration"
+fi
+
 # History settings and hook registration; isolate all history writes.
 run_logged bash --noprofile --norc -c '
   set -o history
