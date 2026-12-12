@@ -342,11 +342,12 @@ mv "$test_root/settings.before-precedence" "$HOME/.shellrc/local.d/settings.sh"
 # Verify shell defaults and opt-outs in independent interactive shells.
 for shell in bash zsh; do
   command -v "$shell" >/dev/null 2>&1 || continue
-  case "$shell" in
-    bash) startup_command=(bash --noprofile --norc -ic) ;;
-    zsh) startup_command=(zsh -f -ic) ;;
-  esac
-  run_logged "${startup_command[@]}" '
+  # Bash 5.2.37 can segfault on set -o vi/emacs in interactive -c mode.
+  # Feed commands through the interactive reader instead for these tests.
+  run_editing_test() {
+    if [[ "$shell" == bash ]]; then
+      run_logged bash --noprofile --norc -i <<< "$1"
+  run_editing_test '
     unset SHELLRC_UMASK SHELLRC_EMACS_MODE
     umask 077
     set -o vi
@@ -358,9 +359,9 @@ for shell in bash zsh; do
     else
       [[ -o emacs ]]
     fi
-  ' </dev/null
+  '
   pass "$shell default umask and emacs editing mode"
-  run_logged "${startup_command[@]}" '
+  run_editing_test '
     source "$HOME/.shellrc/init"
     umask 077
     set -o vi
@@ -373,14 +374,57 @@ for shell in bash zsh; do
     else
       [[ -o vi ]]
     fi
-  ' </dev/null
+  '
   pass "$shell preserves umask and vi editing when configured"
-  run_logged "${startup_command[@]}" '
+  run_editing_test '
     source "$HOME/.shellrc/init"
     SHELLRC_UMASK=027
     shellrc_load_features
     case "$(umask)" in 027|0027) ;; *) exit 1 ;; esac
-  ' </dev/null
+  '
+  pass "$shell custom umask"
+done
+
+\nexit $?'
+    else
+      run_logged zsh -f -ic "$1" </dev/null
+    fi
+  }
+  run_editing_test '
+    unset SHELLRC_UMASK SHELLRC_EMACS_MODE
+    umask 077
+    set -o vi
+    source "$HOME/.shellrc/init"
+    shellrc_load_features
+    case "$(umask)" in 022|0022) ;; *) exit 1 ;; esac
+    if [ "$RUNNING_SHELL" = bash ]; then
+      shopt -oq emacs
+    else
+      [[ -o emacs ]]
+    fi
+  '
+  pass "$shell default umask and emacs editing mode"
+  run_editing_test '
+    source "$HOME/.shellrc/init"
+    umask 077
+    set -o vi
+    SHELLRC_UMASK=
+    SHELLRC_EMACS_MODE=0
+    shellrc_load_features
+    case "$(umask)" in 077|0077) ;; *) exit 1 ;; esac
+    if [ "$RUNNING_SHELL" = bash ]; then
+      shopt -oq vi
+    else
+      [[ -o vi ]]
+    fi
+  '
+  pass "$shell preserves umask and vi editing when configured"
+  run_editing_test '
+    source "$HOME/.shellrc/init"
+    SHELLRC_UMASK=027
+    shellrc_load_features
+    case "$(umask)" in 027|0027) ;; *) exit 1 ;; esac
+  '
   pass "$shell custom umask"
 done
 
