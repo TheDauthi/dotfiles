@@ -525,6 +525,63 @@ if command -v zsh >/dev/null 2>&1; then
   pass "zsh custom history settings and opt-out"
 fi
 
+# Exercise fzf configuration with a stub integration, without interactive fzf.
+mkdir -p "$test_root/fzf-bin"
+cat > "$test_root/fzf-bin/fzf" <<'FZF'
+#!/bin/sh
+case "$1" in
+  --bash|--zsh)
+    printf '%s\n' 'SHELLRC_FZF_INTEGRATION_LOADED=1'
+    printf '%s\n' 'SHELLRC_FZF_TRIGGER_AT_LOAD="$FZF_COMPLETION_TRIGGER"'
+    printf '%s\n' 'SHELLRC_FZF_CTRL_R_AT_LOAD="$FZF_CTRL_R_OPTS"'
+    ;;
+esac
+FZF
+printf '%s\n' '#!/bin/sh' 'exit 0' > "$test_root/fzf-bin/fzf-tmux"
+chmod +x "$test_root/fzf-bin/fzf" "$test_root/fzf-bin/fzf-tmux"
+
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged env FZF_TEST_BIN="$test_root/fzf-bin" "$shell" -c '
+    source "$HOME/.shellrc/init"
+    pathprepend "$FZF_TEST_BIN"
+    unset TMUX FZF_TMUX FZF_COMPLETION_TRIGGER FZF_CTRL_T_OPTS FZF_CTRL_R_OPTS
+    module_dir="$HOME/.shellrc/shellrc.d"
+    source "$module_dir/75-fzf.sh"
+    source "$module_dir/76-fzf-completion.$RUNNING_SHELL"
+    [ "$FZF_TMUX" = 1 ] && [ -n "$FZF_CTRL_T_OPTS" ] &&
+      [ "$SHELLRC_FZF_INTEGRATION_LOADED" = 1 ] &&
+      [ "${FZF_COMPLETION_TRIGGER+x}" = x ] &&
+      [ -z "$SHELLRC_FZF_TRIGGER_AT_LOAD" ] || exit 1
+    if [ "$RUNNING_SHELL" = zsh ]; then
+      [ -n "$FZF_CTRL_R_OPTS" ] &&
+        [ "$SHELLRC_FZF_CTRL_R_AT_LOAD" = "$FZF_CTRL_R_OPTS" ] || exit 1
+    fi
+    alias ft | command grep -q _fzf_popup
+  '
+  pass "$shell fzf defaults available before integration"
+  run_logged env FZF_TEST_BIN="$test_root/fzf-bin" "$shell" -c '
+    source "$HOME/.shellrc/init"
+    pathprepend "$FZF_TEST_BIN"
+    unset TMUX
+    FZF_TMUX=0
+    FZF_COMPLETION_TRIGGER="**"
+    FZF_CTRL_T_OPTS=
+    FZF_CTRL_R_OPTS=
+    alias ft=custom-ft
+    module_dir="$HOME/.shellrc/shellrc.d"
+    source "$module_dir/75-fzf.sh"
+    source "$module_dir/76-fzf-completion.$RUNNING_SHELL"
+    [ "$FZF_TMUX" = 0 ] &&
+      [ "$FZF_COMPLETION_TRIGGER" = "**" ] &&
+      [ "$SHELLRC_FZF_TRIGGER_AT_LOAD" = "**" ] &&
+      [ -z "$FZF_CTRL_T_OPTS" ] && [ -z "$FZF_CTRL_R_OPTS" ] &&
+      [ -z "$SHELLRC_FZF_CTRL_R_AT_LOAD" ] || exit 1
+    alias ft | command grep -q custom-ft
+  '
+  pass "$shell fzf preserves existing environment and alias"
+done
+
 # Existing and lazily loaded completion definitions take precedence.
 run_logged bash --noprofile --norc -c '
   module_dir="$HOME/.shellrc/shellrc.d"

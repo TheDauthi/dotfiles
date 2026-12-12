@@ -155,6 +155,14 @@ scripts when unavailable. The shellrc upto command also preserves an
 existing completion registration. Zsh retains native completion initialization
 and bashcompinit for compatibility pending a consumer audit.
 
+## Fzf defaults
+
+When fzf is available, shellrc supplies default values for FZF_TMUX (when
+fzf-tmux exists), FZF_COMPLETION_TRIGGER, FZF_CTRL_T_OPTS, and the Zsh
+FZF_CTRL_R_OPTS. Existing values, including empty strings, are preserved.
+The defaults are assigned before the integration scripts are loaded.
+The ft alias and Bash tree completion also preserve existing definitions.
+
 ## login.d
 
 Loaded last, so it sees everything above, including local.d. Meant for
