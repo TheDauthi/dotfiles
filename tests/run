@@ -303,6 +303,17 @@ for shell in bash zsh; do
     rm -rf "$fixture/z-loader" "$fixture/a-loader"
   ' </dev/null
   pass "$shell combined module groups and whitespace"
+  run_logged "$shell" -ic '
+    unset _shellrc_bootstrap_state
+    mkdir -p "$HOME/.shellrc/init.d"
+    printf "%s\n" "SHELLRC_BOOTSTRAP_COUNT=\$((\${SHELLRC_BOOTSTRAP_COUNT:-0} + 1))" "source \"\$HOME/.shellrc/init\"" > "$HOME/.shellrc/init.d/99-bootstrap-test.sh"
+    source "$HOME/.shellrc/init"
+    source "$HOME/.shellrc/init"
+    _init_shellrc
+    [ "$SHELLRC_BOOTSTRAP_COUNT" = 1 ] && [ "$_shellrc_bootstrap_state" = ready ]
+  ' </dev/null
+  pass "$shell bootstrap idempotency"
+  rm -f "$HOME/.shellrc/init.d/99-bootstrap-test.sh"
   if [[ "$verbose" == true ]]; then
     cat "$test_root/current.log"
   fi

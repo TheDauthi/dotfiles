@@ -203,28 +203,19 @@ __is_callable() {
 	return $?
 }
 
-# This makes both the calling of this script 
-# and the _init_shellrc function itself idempotent
-# The function simply redefines itself after the first run.
+# A per-shell, non-exported state guard also prevents recursive bootstrap.
+_init_shellrc() {
+  [ "${_shellrc_bootstrap_state:-}" = ready ] && return 0
+  [ "${_shellrc_bootstrap_state:-}" = loading ] && return 0
+  _shellrc_bootstrap_state=loading
 
-if ! __is_callable _init_shellrc ; then
-  _init_shellrc() {
-    _load_settings
-    _detect_platform
-    RUNNING_SHELL=$(_detect_shell)
+  _load_settings
+  _detect_platform
+  RUNNING_SHELL=$(_detect_shell)
 
-    _load_shell_init
-    _load_shellrc_path 'init.d'
-
-    # Load encironment-specific init functions
-    # _load_environment_init
-
-    # Redefine to make idempotent
-
-    function _init_shellrc() {
-       : # sh is weird.  ":" is the null command, but you can't have empty functions
-    }
-  }
-fi
+  _load_shell_init
+  _load_shellrc_path init.d
+  _shellrc_bootstrap_state=ready
+}
 
 _init_shellrc
