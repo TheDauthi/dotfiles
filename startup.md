@@ -4,7 +4,7 @@ Each interactive shell (.bashrc / .zshrc) runs these in order:
 
 1. `init/init` — bootstrap: machine settings (`local.d/settings.sh`),
    platform detection, PATH helpers, then
-   `shell.conf.d/init.<shell>` and `init.d/`. Must be sourced from your
+   an optional `shell.conf.d/init.<shell>` hook and `init.d/`. Must be sourced from your
    shell's startup file.
 2. `shellrc.d/` — the main config, loaded for every shell.
 3. `platform.d/$OSTYPE/` — platform overrides.
@@ -18,17 +18,18 @@ your shell's startup script (.zshrc, .bashrc).
 
 ## init/shell.conf.d
 
-Run as part of init/init. Initialization that differs between shells, e.g.
-which file extensions each shell loads.
+Optional shell-specific bootstrap hooks (`init.bash`, `init.zsh`), sourced
+once before `init.d/` if present. No hooks are required by the current
+configuration; module extension selection is handled by the shared loader.
 
 ## init/init.d
 
-Run as soon as init/init has finished, before other major startup processes
+Run during init/init, before other major startup processes
 (e.g. oh-my-zsh).
 
 ## init/shellrc.d
 
-Loaded for each shell instance, in numeric order. Each shell loads the files
+Loaded for each shell instance, recursively in sorted full-path order. Each shell loads the files
 whose extension it understands: .sh and .bash for bash, .sh and .zsh for zsh.
 
 ## platform.d

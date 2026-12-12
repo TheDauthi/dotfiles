@@ -1,9 +1,7 @@
-# Code needed to cleanly bootstrap the reset of shellrc
+# Bootstrap the shared shellrc environment.
 
-# Code here should run under any sh-compatible shell and environment.
-# Avoid userland type detection during bootstrap.
-# Code that cannot be made sh-compatible should go into the shell-specific 
-# shell.d/init.$RUNNING_SHELL
+# Bash and Zsh are supported here; generic sh support is a future goal.
+# Keep shared helpers portable where practical.
 
 ###
 # Discover modules in one pass, then load each group in caller order.
@@ -43,29 +41,6 @@ _load_shellrc_path()
 }
 
 ###
-# Generates a regular expression that can find compatible scripts
-_build_load_regex()
-{
-  local extension_regex
-  # Because this is slow on cygwin and join is single-char, 
-  # Do this with builtins... ugh.
-  local IFS=$' ' init_extensions=( $(_shell_init_extensions) )
-  
-  # zsh and bash use different start points, so use our own
-  i=0
-
-  for extension in "${init_extensions[@]}"; do
-    i=$((i + 1))
-    extension_regex+="\.${extension}\$"
-    if [ $i -lt "${#init_extensions[*]}" ]; then
-      extension_regex+='|'
-    fi
-  done
-
-  echo "$extension_regex"
-}
-
-###
 # There are several cases during load where $SHELL isn't correct
 # We need to detect the actual shell during load, so we can avoid
 # trying to init the incorrect one.
@@ -85,9 +60,8 @@ _load_shell_init()
 {
   local INIT_FILE="${HOME}/.shellrc/shell.conf.d/init.${RUNNING_SHELL}"
 
-  if [ -e "${INIT_FILE}" ]; then
-    source "${INIT_FILE}"
-  fi
+  [ -f "${INIT_FILE}" ] || return 0
+  source "${INIT_FILE}"
 }
 
 # Filter PATH using literal component comparisons. Empty components are
@@ -240,11 +214,7 @@ if ! __is_callable _init_shellrc ; then
     RUNNING_SHELL=$(_detect_shell)
 
     _load_shell_init
-    # Load shell-specific init functions
     _load_shellrc_path 'init.d'
-   
-    # The previous can overwrite these in a few rare cases.
-    _load_shell_init
 
     # Load encironment-specific init functions
     # _load_environment_init
