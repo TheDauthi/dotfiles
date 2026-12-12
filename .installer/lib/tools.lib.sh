@@ -144,7 +144,7 @@ _tools_url_asset-file() {
 }
 
 _tools_unpack_asset-file() {
-  cp "$1" "$2/${TOOL_PATH}"
+  cp "$1" "$2/${TOOL_PATH}" || return 1
   chmod +x "$2/${TOOL_PATH}"
 }
 
@@ -183,7 +183,9 @@ _tools_local_version() {
   [[ -L "$current" && -f "$current/${TOOL_PATH}" && -x "$current/${TOOL_PATH}" ]] || return 1
   [[ -L "$executable" && -x "$executable" ]] || return 1
   [[ "$(readlink "$executable")" == "../${TOOL_COMMAND}/current/${TOOL_PATH}" ]] || return 1
-  basename "$(readlink "$current")"
+  local version
+  version="$(basename "$(readlink "$current")")" || return 1
+  echo "${version%.repair-*}"
 }
 
 ###
@@ -200,69 +202,129 @@ _tools_ask() {
 }
 
 ###
-# Fetch the latest release into ~/.shellrc/opt/<command>/<version>, point
-# "current" at it, link the command into ~/.shellrc/opt/bin, then remove
-# older versions.
-_tools_fetch() {
-  local os="$1" arch="$2" tag="${3:-}"
+# Replace a symlink without following a destination that points to a
+# directory. GNU mv uses -T; BSD/macOS mv uses -h.
+_tools_replace_link() {
+  local source="$1" destination="$2"
+  if mv -T -- "$source" "$destination" 2>/dev/null; then
+    return 0
+  fi
+  mv -h "$source" "$destination"
+}
 
-  if [[ -z "$tag" ]] && ! tag="$(_tools_latest_tag "${TOOL_REPO}")"; then
-    info "${TOOL_COMMAND}: couldn't find the latest release of ${TOOL_REPO}"
+# Publish a validated installation. The caller owns the staging directory.
+# Use a unique directory for same-version repairs, so the active directory
+# never needs to be removed before publication.
+_tools_publish() {
+  local stage="$1" version="$2"
+  local directory="$TOOLS_OPT/$TOOL_COMMAND"
+  local current="$directory/current"
+  local executable="$TOOLS_BIN/$TOOL_COMMAND"
+  local expected_link="../$TOOL_COMMAND/current/$TOOL_PATH"
+  local destination="$directory/$version" sequence=0
+  local created_command=false
+
+  if [[ -e "$current" || -L "$current" ]]; then
+    [[ -L "$current" ]] || { info "$TOOL_COMMAND: current is not a symlink"; return 1; }
+  fi
+  if [[ -e "$executable" || -L "$executable" ]]; then
+    [[ -L "$executable" && "$(readlink "$executable")" == "$expected_link" ]] ||
+      { info "$TOOL_COMMAND: command path is not managed; leaving it alone"; return 1; }
+  fi
+
+  while [[ -e "$destination" || -L "$destination" ]]; do
+    sequence=$((sequence + 1))
+    destination="$directory/$version.repair-$sequence"
+  done
+
+  mv "$stage/payload" "$destination" || return 1
+  if ! ln -s "$(basename "$destination")" "$stage/current"; then
+    rm -rf "$destination"
+    return 1
+  fi
+
+  # The stable command link can be installed before switching current.
+  # If the switch fails, remove only a command link we just created.
+  if [[ ! -L "$executable" ]]; then
+    if ! ln -s "$expected_link" "$executable"; then
+      rm -rf "$destination"
+      return 1
+    fi
+    created_command=true
+  fi
+
+  if ! _tools_replace_link "$stage/current" "$current"; then
+    if [[ "$created_command" == true ]]; then
+      unlink "$executable" || info "$TOOL_COMMAND: could not remove incomplete command link"
+    fi
+    rm -rf "$destination" || info "$TOOL_COMMAND: could not remove unpublished version"
+    return 1
+  fi
+
+  # Publication succeeded. Cleanup failures are nonfatal.
+  local old
+  for old in "$directory"/*; do
+    [[ "$old" == "$destination" || "$old" == "$current" ]] && continue
+    rm -rf "$old" || info "$TOOL_COMMAND: could not remove $old"
+  done
+  return 0
+}
+
+# Download and extract in a private staging directory on the same filesystem
+# as the final installation. A failed fetch cannot replace a working tool.
+_tools_fetch() (
+  local os="$1" arch="$2" tag="${3:-}"
+  if [[ -z "$tag" ]] && ! tag="$(_tools_latest_tag "$TOOL_REPO")"; then
+    info "$TOOL_COMMAND: couldn't find the latest release of $TOOL_REPO"
     return 1
   fi
   local version="${tag#v}"
+  if [[ ! "$version" =~ ^[0-9]+([.][0-9]+)*([a-zA-Z0-9._-]*)$ ]]; then
+    info "$TOOL_COMMAND: unsupported release tag $tag"
+    return 1
+  fi
 
   local url
-  if ! url="$("_tools_url_${TOOL_KIND}" "$tag" "$version" "$os" "$arch")"; then
-    info "${TOOL_COMMAND}: no ${TOOL_REPO} build for ${os}/${arch}"
+  if ! url="$("_tools_url_$TOOL_KIND" "$tag" "$version" "$os" "$arch")"; then
+    info "$TOOL_COMMAND: no $TOOL_REPO build for $os/$arch"
     return 1
   fi
 
-  local tmp
-  tmp="$(mktemp -d)"
+  local directory="$TOOLS_OPT/$TOOL_COMMAND" stage
+  mkdir -p "$directory" "$TOOLS_BIN" || { info "$TOOL_COMMAND: cannot create installation directories"; return 1; }
+  stage="$(mktemp -d "$directory/.stage.XXXXXXXX")" || { info "$TOOL_COMMAND: cannot create staging directory"; return 1; }
+  trap 'rm -rf -- "$stage"' EXIT
+  mkdir "$stage/payload" || return 1
   local file="${url##*/}"
 
-  if ! _tools_download "$url" "${tmp}/${file}"; then
-    info "${TOOL_COMMAND}: download failed: ${url}"
-    rm -rf "$tmp"
+  if ! _tools_download "$url" "$stage/$file"; then
+    info "$TOOL_COMMAND: download failed: $url"
     return 1
   fi
 
-  # Checksums only where the project publishes them
   if declare -F tool_checksums_name >/dev/null; then
     local sums
-    sums="$(tool_checksums_name "$version")"
-    if ! _tools_download "${url%/*}/${sums}" "${tmp}/${sums}" \
-        || ! (cd "$tmp" && _tools_verify "$sums" "$file"); then
-      info "${TOOL_COMMAND}: checksum check failed; not installing"
-      rm -rf "$tmp"
+    sums="$(tool_checksums_name "$version")" || return 1
+    if ! _tools_download "${url%/*}/$sums" "$stage/$sums" \
+        || ! (cd "$stage" && _tools_verify "$sums" "$file"); then
+      info "$TOOL_COMMAND: checksum check failed; not installing"
       return 1
     fi
   fi
 
-  local dest="${TOOLS_OPT}/${TOOL_COMMAND}/${version}"
-  rm -rf "$dest"
-  mkdir -p "$dest" "${TOOLS_BIN}"
-
-  if ! "_tools_unpack_${TOOL_KIND}" "${tmp}/${file}" "$dest" || [[ ! -x "${dest}/${TOOL_PATH}" ]]; then
-    info "${TOOL_COMMAND}: unpacking failed"
-    rm -rf "$tmp" "$dest"
+  if ! "_tools_unpack_$TOOL_KIND" "$stage/$file" "$stage/payload" \
+      || [[ ! -f "$stage/payload/$TOOL_PATH" || ! -x "$stage/payload/$TOOL_PATH" ]]; then
+    info "$TOOL_COMMAND: unpacking failed"
     return 1
   fi
-  rm -rf "$tmp"
 
-  ln -sfn "$version" "${TOOLS_OPT}/${TOOL_COMMAND}/current"
-  ln -sfn "../${TOOL_COMMAND}/current/${TOOL_PATH}" "${TOOLS_BIN}/${TOOL_COMMAND}"
+  if ! _tools_publish "$stage" "$version"; then
+    info "$TOOL_COMMAND: publication failed"
+    return 1
+  fi
 
-  # Drop older versions
-  local old
-  for old in "${TOOLS_OPT}/${TOOL_COMMAND}"/*; do
-    [[ "$old" == "$dest" || "$old" == */current ]] && continue
-    rm -rf "$old"
-  done
-
-  success "${TOOL_COMMAND} ${version} installed into ${TOOLS_OPT}"
-}
+  success "$TOOL_COMMAND $version installed into $TOOLS_OPT"
+)
 
 ###
 # Cygwin: we don't download Windows builds; point at Cygwin's own installer.
