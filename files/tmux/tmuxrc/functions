@@ -35,7 +35,8 @@ _fpp() {
 }
 
 _show_bindings() {
-  tmux split-window 'tmux list-keys | sed -e "s/^bind-key.*[-]T\s\(root\|prefix\|copy-mode\)/\1/" | sort | cut -c-$COLUMNS | less'
+  # Keep complete commands visible; less -S allows horizontal scrolling.
+  tmux split-window 'for table in root prefix copy-mode; do printf "\\n=== %s ===\\n" "$table"; tmux list-keys -T "$table"; done | less -S'
 }
 
 _split_window() {
