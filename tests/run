@@ -203,6 +203,24 @@ for shell in bash zsh; do
     if [ "$EXPECTED_SHELL" = bash ]; then ! is_zsh; else ! is_bash; fi
   ' </dev/null
   pass "$shell detection with mismatched login shell"
+  run_logged "$shell" -ic '
+    uname() { printf "%s\n" "$TEST_KERNEL"; }
+    for TEST_KERNEL in Linux Darwin FreeBSD OpenBSD NetBSD CYGWIN_NT-10.0 Unknown; do
+      _detect_platform || exit 1
+      case "$TEST_KERNEL" in
+        Linux) is_linux || exit 1 ;;
+        Darwin) is_osx || exit 1 ;;
+        FreeBSD) is_bsd && [ "$_RELEASE" = freebsd ] || exit 1 ;;
+        OpenBSD|NetBSD) is_bsd && [ "$_RELEASE" = unknown ] || exit 1 ;;
+        CYGWIN*) is_cygwin || exit 1 ;;
+        Unknown) [ "$_PLATFORM" = unknown ] || exit 1 ;;
+      esac
+      if [ "$TEST_KERNEL" != Linux ]; then
+        ! is_debian || exit 1
+      fi
+    done
+  ' </dev/null
+  pass "$shell platform detection"
   if [[ "$verbose" == true ]]; then
     cat "$test_root/current.log"
   fi

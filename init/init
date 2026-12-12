@@ -109,46 +109,45 @@ _cleanup_path() {
 ###
 # Detect platform
 _detect_platform() {
-  _PLATFORM='unknown'
-  _RELEASE='unknown'
-  
-  local _uname=$(uname  | tr '[A-Z]' '[a-z]')
+  _PLATFORM=unknown
+  _RELEASE=unknown
 
-  # case, not [[ =~ ]]: bash treats a quoted regex as a literal string,
-  # so '^darwin' never matched there and macOS went undetected in bash.
-  case "${_uname}" in
-    *linux*)  _PLATFORM='linux' ;;
-    darwin*)  _PLATFORM='darwin' ;;
-    *bsd*)    _PLATFORM='bsd' ;;
-    *cygwin*) _PLATFORM='cygwin' ;;
+  local kernel_name
+  kernel_name="$(uname -s)" || return 1
+
+  case "$kernel_name" in
+    Linux)    _PLATFORM=linux ;;
+    Darwin)   _PLATFORM=darwin ;;
+    *BSD*)    _PLATFORM=bsd ;;
+    CYGWIN*)  _PLATFORM=cygwin ;;
   esac
 
-  if [[ -f /etc/debian_version ]]; then
-    _RELEASE='debian'
-  elif [[ "${_uname}" =~ 'freebsd' ]]; then
-    _RELEASE='freebsd'
+  if [ "$_PLATFORM" = linux ] && [ -f /etc/debian_version ]; then
+    _RELEASE=debian
+  elif [ "$kernel_name" = FreeBSD ]; then
+    _RELEASE=freebsd
   fi
 }
 
 # Environment detection functions
 is_osx() {
-  [[ "${_PLATFORM}" =~ "darwin" ]] || return 1
+  [ "$_PLATFORM" = darwin ]
 }
 
 is_debian() {
-  [[ "${_RELEASE}" =~ 'debian' ]] || return 1
+  [ "$_RELEASE" = debian ]
 }
 
 is_cygwin() {
-  [[ "${_PLATFORM}" =~ "cygwin" ]] || return 1
+  [ "$_PLATFORM" = cygwin ]
 }
 
 is_bsd() {
-  [[ "${_PLATFORM}" =~ "bsd" ]] || return 1
+  [ "$_PLATFORM" = bsd ]
 }
 
 is_linux() {
-  [[ "${_PLATFORM}" =~ "linux" ]] || return 1
+  [ "$_PLATFORM" = linux ]
 }
 
 is_zsh() {
