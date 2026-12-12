@@ -19,3 +19,8 @@
 ## Startup performance
 
 - Profile individual Zsh startup modules, especially completion caches, fzf and optional oh-my-zsh. Measure prompt rendering separately from startup. Aim for warm startup below 20 ms where practical without sacrificing functionality.
+
+## Fasd and fzf
+
+- Evaluate alternatives to fasd only if they retain or improve multi-token partial path matching (`j tr co`), ranked directory jumps, interactive directory selection, and the file-opening `v` workflow. Keep fasd until a replacement is validated.
+- Verify Tab behavior across supported fzf versions before removing the additional Zsh Ctrl-G binding. Preserve Ctrl-R and Ctrl-T.

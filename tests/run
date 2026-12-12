@@ -582,6 +582,22 @@ for shell in bash zsh; do
   pass "$shell fzf preserves existing environment and alias"
 done
 
+# Fzf integration can be skipped independently of callable helpers.
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged env FZF_TEST_BIN="$test_root/fzf-bin" "$shell" -c '
+    source "$HOME/.shellrc/init"
+    pathprepend "$FZF_TEST_BIN"
+    unset TMUX SHELLRC_FZF_INTEGRATION_LOADED
+    SHELLRC_FZF_INTEGRATION=0
+    module_dir="$HOME/.shellrc/shellrc.d"
+    source "$module_dir/75-fzf.sh"
+    source "$module_dir/76-fzf-completion.$RUNNING_SHELL"
+    typeset -f _fzf_popup >/dev/null && [ -z "${SHELLRC_FZF_INTEGRATION_LOADED+x}" ]
+  '
+  pass "$shell fzf integration opt-out retains helpers"
+done
+
 # Existing and lazily loaded completion definitions take precedence.
 run_logged bash --noprofile --norc -c '
   module_dir="$HOME/.shellrc/shellrc.d"

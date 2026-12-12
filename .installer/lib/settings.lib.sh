@@ -6,6 +6,7 @@ initialize_settings() {
 # Machine settings for ~/.shellrc. Loaded before anything else, so every
 # part of the config sees them. Uncomment and change what you need.
 
+# SHELLRC_FZF_INTEGRATION=1       fzf key bindings and completion (0: off)
 # SHELLRC_HISTORY=1              improve shell history defaults (0: off)
 # SHELLRC_HISTORY=1               improved persistent history (0: preserve)
 # SHELLRC_PROMPT=auto             prompt selection: auto, force, off

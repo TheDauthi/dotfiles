@@ -1,3 +1,5 @@
+[ "${SHELLRC_FZF_INTEGRATION:-1}" = 1 ] || return 0
+
 # fzf key bindings (CTRL-T, CTRL-R, ALT-C) and fuzzy completion for bash
 if ! command -v fzf >/dev/null 2>&1; then
   return

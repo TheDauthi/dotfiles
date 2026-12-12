@@ -157,6 +157,10 @@ and bashcompinit for compatibility pending a consumer audit.
 
 ## Fzf defaults
 
+Set `SHELLRC_FZF_INTEGRATION=0` before feature loading to skip shellrc's
+fzf keyboard and completion integration while retaining its callable helpers.
+
+
 When fzf is available, shellrc supplies default values for FZF_TMUX (when
 fzf-tmux exists), FZF_COMPLETION_TRIGGER, FZF_CTRL_T_OPTS, and the Zsh
 FZF_CTRL_R_OPTS. Existing values, including empty strings, are preserved.
