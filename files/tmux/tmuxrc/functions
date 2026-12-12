@@ -29,10 +29,31 @@ _maximize_pane() {
   fi
 }
 
+# Join wrapped lines so PathPicker receives complete filenames.
 _fpp() {
-  tmux capture-pane -J -S - -E - -b "fpp-$1" -t "$1"
+  local pane_id buffer_file
+  pane_id="${1:-$(tmux display-message -p '#{pane_id}')}"
+  command -v fpp >/dev/null 2>&1 || {
+    tmux display-message 'PathPicker (fpp) is not installed'
+    return 1
+  }
+  buffer_file="$(mktemp)" || return 1
+  if ! tmux capture-pane -J -S - -E - -p -t "$pane_id" > "$buffer_file"; then
+    rm -f -- "$buffer_file"
+    return 1
+  fi
+  if ! tmux split-window -t "$pane_id" -c '#{pane_current_path}' \
+      sh "$HOME/.tmuxrc/functions" _open_fpp "$buffer_file"; then
+    rm -f -- "$buffer_file"
+    return 1
+  fi
+}
 
-  tmux split-window "tmux show-buffer -b fpp-$1 | fpp || true; tmux delete-buffer -b fpp-$1"
+_open_fpp() {
+  local buffer_file="$1"
+  trap 'rm -f -- "$buffer_file"' EXIT
+  trap 'exit 1' HUP INT TERM
+  fpp < "$buffer_file"
 }
 
 _show_bindings() {
@@ -58,20 +79,28 @@ _split_window() {
   fi
 }
 
+# Capture all retained history and open it in a separate editor window.
 _edit_printscreen() {
-  local PANE=$1
-  local BUFFER_TEMPFILE="$(mktemp)"
-  local PRINTSCREEN_EDITOR="${EDITOR:-vi}"
-
-  if [ ! -z "$PANE" ]; then
-    tmux capture-pane -t "$PANE" -S -32768 -p >"${BUFFER_TEMPFILE}"
-  else
-    tmux capture-pane -S -32768 -p >"${BUFFER_TEMPFILE}"
+  local pane_id buffer_file
+  pane_id="${1:-$(tmux display-message -p '#{pane_id}')}"
+  buffer_file="$(mktemp)" || return 1
+  if ! tmux capture-pane -t "$pane_id" -S - -p > "$buffer_file"; then
+    rm -f -- "$buffer_file"
+    return 1
   fi
 
-  tmux display "$BUFFER_TEMPFILE"
+  if ! tmux new-window -n PRINTSCREEN -t "$pane_id" \
+      sh "$HOME/.tmuxrc/functions" _open_printscreen "$buffer_file"; then
+    rm -f -- "$buffer_file"
+    return 1
+  fi
+}
 
-  tmux new-window -n "PRINTSCREEN" "${PRINTSCREEN_EDITOR} ${BUFFER_TEMPFILE}; rm ${BUFFER_TEMPFILE}"
+_open_printscreen() {
+  local buffer_file="$1"
+  trap 'rm -f -- "$buffer_file"' EXIT
+  trap 'exit 1' HUP INT TERM
+  "${VISUAL:-${EDITOR:-vi}}" "$buffer_file"
 }
 
 "$@"
