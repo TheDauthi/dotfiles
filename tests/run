@@ -429,6 +429,102 @@ if command -v zsh >/dev/null 2>&1; then
   pass "zsh prompt selection and opt-outs"
 fi
 
+# History defaults, customization and prompt hook compatibility.
+run_logged bash --noprofile --norc -ic '
+  module="$HOME/.shellrc/shellrc.d/05-history.bash"
+  unset SHELLRC_HISTORY HISTCONTROL HISTIGNORE PROMPT_COMMAND
+  HISTSIZE=500
+  HISTFILESIZE=500
+  HISTFILE="$HOME/history-test"
+  source "$module"
+  [ "$HISTSIZE" = 32768 ] && [ "$HISTFILESIZE" = 32768 ] || exit 1
+  [ "$HISTCONTROL" = erasedups:ignoreboth ] || exit 1
+  [ "$PROMPT_COMMAND" = "history -a" ] || exit 1
+  shopt -q histappend || exit 1
+  HISTSIZE=12345
+  HISTFILESIZE=54321
+  HISTCONTROL=ignorespace
+  HISTIGNORE=
+  PROMPT_COMMAND="printf custom"
+  source "$module"
+  expected="$(printf "%s\n" "printf custom" "history -a")"
+  [ "$PROMPT_COMMAND" = "$expected" ] || exit 1
+  source "$module"
+  [ "$PROMPT_COMMAND" = "$expected" ] || exit 1
+  [ "$HISTSIZE" = 12345 ] && [ "$HISTFILESIZE" = 54321 ] &&
+    [ "$HISTCONTROL" = ignorespace ] && [ -z "$HISTIGNORE" ]
+' </dev/null
+pass "bash history defaults and scalar prompt hooks"
+
+run_logged bash --noprofile --norc -ic '
+  module="$HOME/.shellrc/shellrc.d/05-history.bash"
+  unset SHELLRC_HISTORY PROMPT_COMMAND
+  HISTFILE="$HOME/history-test"
+  HISTSIZE=500
+  HISTFILESIZE=500
+  if (( BASH_VERSINFO[0] >= 5 )); then
+    PROMPT_COMMAND=("printf first" "printf second")
+    source "$module"
+    source "$module"
+    [ "${#PROMPT_COMMAND[@]}" = 3 ] &&
+      [ "${PROMPT_COMMAND[0]}" = "printf first" ] &&
+      [ "${PROMPT_COMMAND[1]}" = "printf second" ] &&
+      [ "${PROMPT_COMMAND[2]}" = "history -a" ] || exit 1
+  fi
+  unset PROMPT_COMMAND
+  HISTSIZE=0
+  HISTFILESIZE=0
+  source "$module"
+  [ "$HISTSIZE" = 0 ] && [ "$HISTFILESIZE" = 0 ] &&
+    [ -z "${PROMPT_COMMAND+x}" ] || exit 1
+  SHELLRC_HISTORY=0
+  HISTSIZE=500
+  HISTFILESIZE=500
+  shopt -u histappend
+  source "$module"
+  [ "$HISTSIZE" = 500 ] && [ "$HISTFILESIZE" = 500 ] &&
+    ! shopt -q histappend
+' </dev/null
+pass "bash history opt-out and array prompt hooks"
+
+if command -v zsh >/dev/null 2>&1; then
+  run_logged zsh -f -ic '
+    module="$HOME/.shellrc/shellrc.d/05-history.zsh"
+    unset SHELLRC_HISTORY HISTFILE
+    HISTSIZE=30
+    SAVEHIST=0
+    unsetopt share_history inc_append_history_time
+    source "$module"
+    [ "$HISTFILE" = "$HOME/.zsh_history" ] &&
+      [ "$HISTSIZE" = 32768 ] && [ "$SAVEHIST" = 32768 ] &&
+      [[ -o inc_append_history && -o hist_ignore_space && -o hist_ignore_dups ]]
+  ' </dev/null
+  pass "zsh stock history defaults and incremental saving"
+  run_logged zsh -f -ic '
+    module="$HOME/.shellrc/shellrc.d/05-history.zsh"
+    unset SHELLRC_HISTORY
+    HISTFILE="$HOME/custom-history"
+    HISTSIZE=12345
+    SAVEHIST=10000
+    unsetopt inc_append_history
+    setopt share_history
+    source "$module"
+    [ "$HISTSIZE" = 12345 ] && [ "$SAVEHIST" = 10000 ] &&
+      [ "$HISTFILE" = "$HOME/custom-history" ] &&
+      [[ -o share_history && ! -o inc_append_history ]] || exit 1
+    unsetopt share_history
+    SAVEHIST=0
+    source "$module"
+    [ "$SAVEHIST" = 0 ] && [[ ! -o inc_append_history ]] || exit 1
+    SHELLRC_HISTORY=0
+    unsetopt hist_ignore_space hist_ignore_dups
+    HISTSIZE=30
+    source "$module"
+    [ "$HISTSIZE" = 30 ] && [[ ! -o hist_ignore_space && ! -o hist_ignore_dups ]]
+  ' </dev/null
+  pass "zsh custom history settings and opt-out"
+fi
+
 # Editor selection respects explicit empty environment preferences and wrappers.
 mkdir -p "$test_root/editor-bin"
 printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$@"' > "$test_root/editor-bin/test-editor"
