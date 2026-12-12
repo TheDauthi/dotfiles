@@ -11,8 +11,7 @@ install_tmux_plugins() {
     return
   fi
 
-  # $2+0 turns "3.5a" into 3.5
-  if tmux -V | awk '{exit !($2+0 < 3.1)}'; then
+  if ! "$SHELLRC_PATH/bin/tmux-version-at-least" 3 1; then
     info "$(tmux -V): using the reduced config (3.1+ extras are off)"
   fi
 

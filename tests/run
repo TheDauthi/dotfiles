@@ -202,6 +202,17 @@ assert_link "$component_home/.tmuxrc"
 grep -qx 'SHELLRC_MANAGED_COMPONENTS="vim tmux"' "$component_home/.shellrc/local.d/settings.sh" || fail "Tmux ownership missing"
 pass "explicit tmux installation includes plugin setup"
 
+# Compare version components, not decimal numbers.
+for version in 3.3 3.5a 3.10 3.11 4.0; do
+  bash bin/tmux-version-at-least 3 3 "$version" || fail "Rejected tmux $version"
+done
+for version in 2.7 3.0 3.2; do
+  if bash bin/tmux-version-at-least 3 3 "$version"; then
+    fail "Accepted old tmux $version"
+  fi
+done
+pass "tmux integer version comparison"
+
 # Exercise the backup helper with a deterministic timestamp.
 (
   source .installer/lib/logging.lib.sh

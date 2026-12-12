@@ -14,7 +14,7 @@ fi
 # (--tmux) and tmux 3.3+. Otherwise they run fzf normally.
 _fzf_popup_opts=""
 if [ -n "$TMUX" ] \
-    && tmux -V | awk '{exit !($2+0 >= 3.3)}' \
+    && "$HOME/.shellrc/bin/tmux-version-at-least" 3 3 \
     && fzf --help 2>&1 | grep -q -- '--tmux'; then
   _fzf_popup_opts="--tmux"
 fi
