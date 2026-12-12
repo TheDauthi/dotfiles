@@ -307,4 +307,45 @@ for shell in bash zsh; do
     cat "$test_root/current.log"
   fi
 done
+# Repeat the minimal installation in a HOME containing spaces. Use a fresh
+# checkout rather than carrying over test fixtures from the first HOME.
+(
+  export HOME="$test_root/home with spaces"
+  mkdir -p "$HOME/.shellrc/dotfiles"
+  (cd "$repository_path" && tar --exclude=.git -cf - .) | (cd "$HOME/.shellrc/dotfiles" && tar -xf -)
+  cd "$HOME/.shellrc/dotfiles"
+  bash install --minimal </dev/null
+  check_links
+  mkdir -p "$HOME/.shellrc/local.d/nested directory"
+  printf '%s\n' 'SHELLRC_WHITESPACE_TEST=loaded' > "$HOME/.shellrc/local.d/nested directory/90-test module.sh"
+) >"$test_root/current.log" 2>&1 || fail "Minimal installation with spaces in HOME"
+pass "minimal installation with spaces in HOME"
+
+for shell in bash zsh; do
+  if ! command -v "$shell" >/dev/null 2>&1; then
+    printf 'SKIP: %s whitespace startup (not installed)\n' "$shell"
+    skipped=$((skipped + 1))
+    continue
+  fi
+  for startup_flags in -ic -lic; do
+    # Some system /etc/profile scripts overwrite HOME during login startup.
+    # For bash, exercise the actual managed login profile with --noprofile
+    # so system-level policy cannot redirect the test to the real HOME.
+    if [[ "$shell" == bash && "$startup_flags" == -lic ]]; then
+      run_logged env HOME="$test_root/home with spaces" bash --noprofile --norc -lic '
+        source "$HOME/.bash_profile"
+        [ "$SHELLRC_WHITESPACE_TEST" = loaded ] &&
+        command -v pathprepend >/dev/null &&
+        case ":$PATH:" in *":$HOME/.shellrc/bin:"*) true ;; *) false ;; esac
+      ' </dev/null
+    else
+      run_logged env HOME="$test_root/home with spaces" "$shell" "$startup_flags" '
+        [ "$SHELLRC_WHITESPACE_TEST" = loaded ] &&
+        command -v pathprepend >/dev/null &&
+        case ":$PATH:" in *":$HOME/.shellrc/bin:"*) true ;; *) false ;; esac
+      ' </dev/null
+    fi
+    pass "$shell $startup_flags startup with spaces in HOME"
+  done
+done
 printf '\nResults: %s passed, 0 failed, %s skipped\n' "$passed" "$skipped"
