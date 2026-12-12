@@ -163,3 +163,12 @@ remove_legacy_plugin_links() {
     success "Removed old plugin link $(basename "$link")"
   done
 }
+
+show_integration_instructions() {
+  [[ "$SHELLRC_INSTALL_MODE" == integrated ]] || return 0
+  info "Integrated installation: application configuration was left untouched."
+  info "Add these lines to your interactive Bash or Zsh startup file:"
+  info '  source "$HOME/.shellrc/init"'
+  info '  shellrc_load'
+  info "See startup.md in the dotfiles checkout for split initialization."
+}

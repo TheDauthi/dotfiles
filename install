@@ -20,13 +20,16 @@ source "${SCRIPT_PATH}/.installer/lib/tools.lib.sh"
 # also move fetched tools and tmux plugins to their latest versions.
 install_mode="install"
 minimal=false
+requested_install_mode=
 
 while [[ $# -gt 0 ]]; do
   case $1 in
     -y|--yes)  backup_all="true"; TOOLS_ASSUME_YES="true" ;;
     --update)  install_mode="update" ;;
     --minimal) minimal=true ;;
-    *)         fail "Unknown option: $1 (supported: -y|--yes, --update, --minimal)" ;;
+    --integrate) requested_install_mode=integrated ;;
+    --managed) requested_install_mode=managed ;;
+    *)         fail "Unknown option: $1 (supported: -y|--yes, --update, --minimal, --integrate, --managed)" ;;
   esac
   shift
 done
@@ -34,15 +37,20 @@ done
 mkdir -p "${SHELLRC_PATH}/local.d" "${HOME}/bin" || fail "Cannot create installation directories"
 
 initialize_settings
+resolve_install_mode "$requested_install_mode"
 
 [[ "$minimal" == true ]] || ask_gnu_tools
 
 install_shellrc_links
-install_dotfile_links
+if [[ "$SHELLRC_INSTALL_MODE" == managed ]]; then
+  install_dotfile_links
+fi
+persist_install_mode "$requested_install_mode"
 remove_legacy_plugin_links
 
 # Minimal installation stops after the core configuration is linked.
 if [[ "$minimal" == true ]]; then
+  show_integration_instructions
   success "Minimal installation complete"
   exit 0
 fi
@@ -57,7 +65,9 @@ if [[ "${install_mode}" == "update" ]]; then
   bash "${SCRIPT_PATH}/install.d/lang" --update
 fi
 
-install_tmux_plugins
+if [[ "$SHELLRC_INSTALL_MODE" == managed ]]; then
+  install_tmux_plugins
+fi
 
 # Debian and Ubuntu install bat as "batcat". Link it as bat in
 # ~/.shellrc/opt/bin so everything can just call bat (and skip a lookup
@@ -107,6 +117,10 @@ note_bash_completion() {
 
 note_bash_completion
 
-offer_oh_my_zsh
+if [[ "$SHELLRC_INSTALL_MODE" == managed ]]; then
+  offer_oh_my_zsh
+fi
+
+show_integration_instructions
 
 note_old_bash

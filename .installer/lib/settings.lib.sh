@@ -6,8 +6,8 @@ initialize_settings() {
 # Machine settings for ~/.shellrc. Loaded before anything else, so every
 # part of the config sees them. Uncomment and change what you need.
 
+# SHELLRC_INSTALL_MODE=managed    configuration ownership: managed or integrated
 # SHELLRC_FZF_INTEGRATION=1       fzf key bindings and completion (0: off)
-# SHELLRC_HISTORY=1              improve shell history defaults (0: off)
 # SHELLRC_HISTORY=1               improved persistent history (0: preserve)
 # SHELLRC_PROMPT=auto             prompt selection: auto, force, off
 # SHELLRC_UMASK=022               file creation mask (empty: preserve inherited)
@@ -31,4 +31,21 @@ SETTINGS
   fi
   # shellcheck source=/dev/null
   source "${SETTINGS_FILE}"
+}
+
+# Explicit command-line selection overrides the stored setting.
+resolve_install_mode() {
+  _shellrc_previous_install_mode="${SHELLRC_INSTALL_MODE:-managed}"
+  SHELLRC_INSTALL_MODE="${1:-$_shellrc_previous_install_mode}"
+  case "$SHELLRC_INSTALL_MODE" in
+    managed|integrated) ;;
+    *) fail "Invalid SHELLRC_INSTALL_MODE: $SHELLRC_INSTALL_MODE (expected managed or integrated)" ;;
+  esac
+}
+
+# Append only on an explicit mode change, keeping user settings intact.
+persist_install_mode() {
+  [[ -n "$1" && "$SHELLRC_INSTALL_MODE" != "$_shellrc_previous_install_mode" ]] || return 0
+  printf '\n# Installation configuration ownership\nSHELLRC_INSTALL_MODE=%s\n' "$SHELLRC_INSTALL_MODE" >> "$SETTINGS_FILE" ||
+    fail "Cannot save installation mode in $SETTINGS_FILE"
 }

@@ -7,6 +7,23 @@ git clone https://github.com/TheDauthi/dotfiles.git ~/.shellrc/dotfiles && bash 
 
 For a core-only installation, run `bash ~/.shellrc/dotfiles/install --minimal`. This skips optional downloads, package offers, and Git configuration changes.
 
+For an integrated installation, use `bash ~/.shellrc/dotfiles/install --integrate`.
+This installs shellrc without linking or editing your Bash, Zsh, Vim or tmux
+configuration. Add these lines yourself to your interactive shell startup file:
+
+```bash
+source "$HOME/.shellrc/init"
+shellrc_load
+```
+
+Integrated mode also skips automatic TPM management and oh-my-zsh installation
+offers. Optional command-line tools remain available; combine with
+`--minimal` to skip optional installation. The selected ownership mode is
+stored in `~/.shellrc/local.d/settings.sh` and honored by `shellrc update`.
+Use `--managed` to return to managed installation. Switching to integrated
+mode does not remove existing managed links; replace them yourself if desired.
+See [startup.md](startup.md) for split initialization and feature settings.
+
 Existing configuration is preserved in unattended installations unless `--yes` is supplied, in which case conflicting files are backed up before replacement. Already-correct links are left alone. Interactive installation asks how to handle conflicts.
 
 My dotfiles should work on OSX, linux, and Cygwin.  They're based on a fairly bare-bones Debian setup, as that's what I spend most of my time inside.  On OSX, I use [brew](http://brew.sh), and as much of the GNU userland as possible.  I use zsh with oh-my-zsh, but this setup also supports bash/bash-completion if zsh is not installed. On OSX, I install the GNU toolset in place of most of the BSD ones. I test with BSD, but the GNU toolchain is more familiar to me.

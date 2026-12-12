@@ -10,6 +10,8 @@
 
 ## Installer
 
+- Add explicit post-install shellrc setup commands for optional oh-my-zsh, tmux plugins and application integration, so integrated users can opt in without changing installation ownership.
+
 - Consider locking concurrent installer invocations and, separately, parallel dependency installation. Both are deferred.
 
 ## Bootstrap settings
