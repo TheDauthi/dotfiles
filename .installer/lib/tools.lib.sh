@@ -107,7 +107,8 @@ _tools_latest_tag() {
 # Verify $2 (a file in the current directory) against checksum file $1
 _tools_verify() {
   local line
-  line="$(grep "[ *]$2\$" "$1")" || return 1
+  line="$(awk -v name="$2" 'substr($0, 67) == name && substr($0, 65, 1) == " " && substr($0, 66, 1) ~ /[ *]/ { print }' "$1")" || return 1
+  [[ -n "$line" ]] || return 1
 
   if command -v sha256sum >/dev/null 2>&1; then
     echo "$line" | sha256sum -c - >/dev/null 2>&1
@@ -115,6 +116,7 @@ _tools_verify() {
     echo "$line" | shasum -a 256 -c - >/dev/null 2>&1
   else
     info "No sha256sum or shasum; can't verify $2"
+    return 1
   fi
 }
 
