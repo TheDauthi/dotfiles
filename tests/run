@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 # Run local smoke tests without modifying the real home directory.
-set -eu
+set -euo pipefail
+
+verbose=false
+case "${1:-}" in
+  "") ;;
+  --verbose|-v) verbose=true ;;
+  *) printf 'Usage: %s [--verbose]\n' "$0" >&2; exit 2 ;;
+esac
+if [[ $# -gt 1 ]]; then
+  printf 'Usage: %s [--verbose]\n' "$0" >&2
+  exit 2
+fi
 
 repository_path="$(cd "$(dirname "$0")/.." && pwd)"
 test_root="$(mktemp -d)"
@@ -17,7 +28,27 @@ cd "$HOME/.shellrc/dotfiles"
 
 fail() {
   printf 'FAIL: %s\n' "$*" >&2
+  if [[ -f "$test_root/current.log" ]]; then
+    cat "$test_root/current.log" >&2
+  fi
   exit 1
+}
+
+passed=0
+skipped=0
+
+pass() {
+  printf 'PASS: %s\n' "$1"
+  passed=$((passed + 1))
+}
+
+run_logged() {
+  if ! "$@" >"$test_root/current.log" 2>&1; then
+    fail "Command failed: $*"
+  fi
+  if [[ "$verbose" == true ]]; then
+    cat "$test_root/current.log"
+  fi
 }
 
 assert_link() {
@@ -37,32 +68,32 @@ check_links() {
   [[ ! -e "$HOME/.gitconfig" ]] || fail "Unexpected Git configuration"
 }
 
-bash install --minimal </dev/null
+run_logged bash install --minimal </dev/null
 check_links
-printf 'PASS: minimal installation\n'
+pass "minimal installation"
 
 printf '\n# smoke-test marker\n' >> "$HOME/.shellrc/local.d/settings.sh"
 cp "$HOME/.shellrc/local.d/settings.sh" "$test_root/settings.original"
-bash install --minimal </dev/null
+run_logged bash install --minimal </dev/null
 check_links
 cmp "$test_root/settings.original" "$HOME/.shellrc/local.d/settings.sh" || fail "Settings changed"
-printf 'PASS: repeated installation\n'
+pass "repeated installation"
 
 rm "$HOME/.vimrc"
 printf 'existing configuration\n' > "$HOME/.vimrc"
-bash install --minimal </dev/null
+run_logged bash install --minimal </dev/null
 [[ ! -L "$HOME/.vimrc" ]] || fail "Existing configuration overwritten"
 [[ "$(cat "$HOME/.vimrc")" == "existing configuration" ]] || fail "Existing configuration modified"
-printf 'PASS: unattended conflict preservation\n'
+pass "unattended conflict preservation"
 
 # --yes must preserve conflicting configuration, not delete it.
-bash install --minimal --yes </dev/null
+run_logged bash install --minimal --yes </dev/null
 check_links
 shopt -s nullglob
 backups=("$HOME"/.vimrc.20*)
 [[ ${#backups[@]} -eq 1 ]] || fail "Expected one vimrc backup"
 [[ "$(cat "${backups[0]}")" == "existing configuration" ]] || fail "Backup content changed"
-printf 'PASS: unattended backup and replacement\n'
+pass "unattended backup and replacement"
 
 # Exercise the backup helper with a deterministic timestamp.
 (
@@ -76,30 +107,35 @@ printf 'PASS: unattended backup and replacement\n'
   backup_file configuration
   [[ "$(cat configuration.20000101T000000Z)" == first ]] &&
     [[ "$(cat configuration.20000101T000000Z.1)" == second ]]
-) || fail "Backup collision handling failed"
-printf 'PASS: backup collision preservation\n'
+) >"$test_root/current.log" 2>&1 || fail "Backup collision handling failed"
+if [[ "$verbose" == true ]]; then
+  cat "$test_root/current.log"
+fi
+pass "backup collision preservation"
 
 # An incomplete checkout must not report a successful installation.
 mv files/vim/vimrc files/vim/vimrc.test-hidden
-if bash install --minimal </dev/null >"$test_root/missing-source.log" 2>&1; then
+if bash install --minimal </dev/null >"$test_root/current.log" 2>&1; then
   fail "Installer accepted a missing source"
 fi
 mv files/vim/vimrc.test-hidden files/vim/vimrc
-grep -q 'Missing link source:' "$test_root/missing-source.log" || fail "Missing source diagnostic"
-printf 'PASS: missing source fails installation\n'
+grep -q 'Missing link source:' "$test_root/current.log" || fail "Missing source diagnostic"
+pass "missing source fails installation"
 
 # Run an interactive shell without a terminal; auto-attach is disabled too.
 for shell in bash zsh; do
   if ! command -v "$shell" >/dev/null 2>&1; then
     printf 'SKIP: %s not installed\n' "$shell"
+    skipped=$((skipped + 1))
     continue
   fi
-  if ! "$shell" -ic 'command -v pathprepend >/dev/null && command -v _load_shellrc_path >/dev/null && printf "SHELLRC_SMOKE_OK\\n"' </dev/null >"$test_root/$shell.log" 2>&1; then
-    cat "$test_root/$shell.log"
+  if ! "$shell" -ic 'command -v pathprepend >/dev/null && command -v _load_shellrc_path >/dev/null && printf "SHELLRC_SMOKE_OK\\n"' </dev/null >"$test_root/current.log" 2>&1; then
     fail "$shell startup failed"
   fi
-  grep -qx SHELLRC_SMOKE_OK "$test_root/$shell.log" || fail "$shell did not reach smoke marker"
-  printf 'PASS: %s interactive startup\n' "$shell"
-  cat "$test_root/$shell.log"
+  grep -qx SHELLRC_SMOKE_OK "$test_root/current.log" || fail "$shell did not reach smoke marker"
+  pass "$shell interactive startup"
+  if [[ "$verbose" == true ]]; then
+    cat "$test_root/current.log"
+  fi
 done
-printf 'Smoke tests passed.\n'
+printf '\nResults: %s passed, 0 failed, %s skipped\n' "$passed" "$skipped"
