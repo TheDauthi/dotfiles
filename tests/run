@@ -160,6 +160,48 @@ for entry in .bashrc .bash_profile .zshrc .vimrc .tmux.conf .tmuxrc; do
 done
 pass "switch to integrated mode retains existing managed links"
 
+# Explicit application installs are maintained independently of integrated mode.
+component_home="$test_root/component home"
+mkdir -p "$component_home/.shellrc"
+ln -s "$HOME/.shellrc/dotfiles" "$component_home/.shellrc/dotfiles"
+run_logged env HOME="$component_home" bash install --integrate --minimal --yes </dev/null
+printf 'original vim\n' > "$component_home/.vimrc"
+run_logged env HOME="$component_home" bash bin/shellrc install vim --yes </dev/null
+assert_link "$component_home/.vimrc"
+grep -qx 'SHELLRC_MANAGED_COMPONENTS="vim"' "$component_home/.shellrc/local.d/settings.sh" || fail "Component ownership not recorded"
+[[ "$(cat "$component_home"/.vimrc.20*)" = "original vim" ]] || fail "Component backup missing"
+[[ ! -e "$component_home/.bashrc" && ! -e "$component_home/.tmux.conf" ]] || fail "Unrequested components installed"
+pass "explicit component installation backs up configuration and saves ownership"
+
+cp "$component_home/.shellrc/local.d/settings.sh" "$test_root/component-settings.original"
+run_logged env HOME="$component_home" bash bin/shellrc install vim --yes </dev/null
+cmp "$test_root/component-settings.original" "$component_home/.shellrc/local.d/settings.sh" || fail "Repeated component install changed settings"
+rm "$component_home/.vimrc"
+run_logged env HOME="$component_home" bash install --update --minimal --yes </dev/null
+assert_link "$component_home/.vimrc"
+[[ ! -e "$component_home/.bashrc" && ! -e "$component_home/.tmux.conf" ]] || fail "Update installed unrequested components"
+pass "integrated update maintains explicitly installed components"
+
+printf 'custom zsh\n' > "$component_home/.zshrc"
+if env HOME="$component_home" bash bin/shellrc install zsh </dev/null >"$test_root/current.log" 2>&1; then
+  fail "Skipped component reported successful ownership"
+fi
+[[ "$(cat "$component_home/.zshrc")" = "custom zsh" ]] || fail "Skipped configuration changed"
+cmp "$test_root/component-settings.original" "$component_home/.shellrc/local.d/settings.sh" || fail "Skipped component changed ownership"
+pass "skipped component does not acquire ownership"
+
+# TPM is part of explicit tmux setup; stub it to avoid network and live servers.
+mkdir -p "$component_home/.shellrc/tmux/plugins/tpm/bin" "$test_root/component-bin"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" "tmux 3.5"' > "$test_root/component-bin/tmux"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" installed > "$HOME/tpm-test-marker"' > "$component_home/.shellrc/tmux/plugins/tpm/bin/install_plugins"
+chmod +x "$test_root/component-bin/tmux" "$component_home/.shellrc/tmux/plugins/tpm/bin/install_plugins"
+run_logged env HOME="$component_home" PATH="$test_root/component-bin:$PATH" bash bin/shellrc install tmux --yes </dev/null
+assert_link "$component_home/.tmux.conf"
+assert_link "$component_home/.tmuxrc"
+[[ "$(cat "$component_home/tpm-test-marker")" = installed ]] || fail "Explicit tmux setup did not invoke TPM"
+grep -qx 'SHELLRC_MANAGED_COMPONENTS="vim tmux"' "$component_home/.shellrc/local.d/settings.sh" || fail "Tmux ownership missing"
+pass "explicit tmux installation includes plugin setup"
+
 # Exercise the backup helper with a deterministic timestamp.
 (
   source .installer/lib/logging.lib.sh
