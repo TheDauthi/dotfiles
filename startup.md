@@ -91,6 +91,18 @@ for compatibility with the historical tmux bindings. Set it to `0` to leave
 the existing editing mode alone, independently of automatic tmux attachment.
 Set these in machine settings or after bootstrap and before feature loading.
 
+## History
+
+`SHELLRC_HISTORY=1` (default) improves persistent history in Bash and Zsh.
+Recognized stock limits are increased to 32768; other configured sizes
+are retained where possible. Explicitly disabled history is left alone.
+Bash appends history after existing prompt hooks, preserving their
+representation. Zsh saves incrementally unless sharing or timed incremental
+saving is already configured. Set `SHELLRC_HISTORY=0` before feature loading
+to leave native history configuration untouched. Stock-value detection
+is heuristic; an intentionally selected stock value cannot be distinguished
+from the original default.
+
 ## Prompt selection
 
 `SHELLRC_PROMPT=auto` (default) replaces recognized bare Bash and Zsh

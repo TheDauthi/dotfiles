@@ -7,6 +7,7 @@ initialize_settings() {
 # part of the config sees them. Uncomment and change what you need.
 
 # SHELLRC_HISTORY=1              improve shell history defaults (0: off)
+# SHELLRC_HISTORY=1               improved persistent history (0: preserve)
 # SHELLRC_PROMPT=auto             prompt selection: auto, force, off
 # SHELLRC_UMASK=022               file creation mask (empty: preserve inherited)
 # SHELLRC_EMACS_MODE=1            emacs editing for tmux compatibility (0: preserve)
