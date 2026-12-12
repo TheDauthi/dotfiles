@@ -34,13 +34,18 @@ _edit_first() {
 # side), or a Linux/BSD session with a display.
 _edit_has_display() {
   [ -z "$SSH_CONNECTION" ] || return 1
-  case "$(uname -s)" in
-    Darwin) return 0 ;;
-  esac
+  is_osx && return 0
+  if [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; then
+    return 0
+  fi
+  is_linux || return 1
+  if [ -n "${WSL_INTEROP:-}" ] || [ -n "${WSL_DISTRO_NAME:-}" ]; then
+    return 0
+  fi
   case "$(uname -r)" in
     *[Mm]icrosoft*) return 0 ;;
   esac
-  [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]
+  return 1
 }
 
 # Flag that makes a GUI editor wait until the file is closed; empty if it
@@ -73,7 +78,7 @@ _edit_choose() {
   if _edit_has_display; then
     # Text editors first, then IDEs
     _edit_command="$(_edit_first subl zed mate gnome-text-editor gedit kate code cursor codium)" && return
-    if [ "$(uname -s)" = "Darwin" ]; then
+    if is_osx; then
       _edit_command="open -t"
       return
     fi
@@ -98,7 +103,7 @@ _edit_choose
 # Programs like git need an editor that blocks until you're done. Only
 # when the user hasn't chosen one: a terminal editor as is, a GUI editor
 # with its wait flag (or not at all if we don't know its flag).
-if [ -n "$_edit_command" ] && [ -z "$VISUAL" ] && [ -z "$EDITOR" ]; then
+if [ -n "$_edit_command" ] && [ -z "${VISUAL+x}${EDITOR+x}" ]; then
   case "$_edit_kind" in
     terminal) export VISUAL="$_edit_command" ;;
     gui)
@@ -112,12 +117,14 @@ unset _edit_wait _edit_kind _edit_candidate
 # EDITOR, if unset: a terminal editor, since programs that use EDITOR
 # (rather than VISUAL) generally expect one. Set after the VISUAL check
 # above, which only applies when neither was set by you.
-if [ -z "$EDITOR" ]; then
+if [ -z "${EDITOR+x}" ]; then
   _edit_terminal="$(_edit_first nvim vim vi nano)" && export EDITOR="$_edit_terminal"
   unset _edit_terminal
 fi
 
-edit() {
+_shellrc_has_command_override edit && return 0
+
+function edit {
   if [ -z "$_edit_command" ]; then
     echo "edit: no editor found (tried GUI editors, \$VISUAL, \$EDITOR, nvim, vim, vi, nano, ed)" >&2
     return 1

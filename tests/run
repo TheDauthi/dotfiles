@@ -429,6 +429,35 @@ if command -v zsh >/dev/null 2>&1; then
   pass "zsh prompt selection and opt-outs"
 fi
 
+# Editor selection respects explicit empty environment preferences and wrappers.
+mkdir -p "$test_root/editor-bin"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$@"' > "$test_root/editor-bin/test-editor"
+chmod +x "$test_root/editor-bin/test-editor"
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged env EDITOR_TEST_BIN="$test_root/editor-bin" "$shell" -c '
+    source "$HOME/.shellrc/init"
+    pathprepend "$EDITOR_TEST_BIN"
+    module="$HOME/.shellrc/shellrc.d/22-edit.sh"
+    EDITOR=
+    VISUAL=
+    SHELLRC_EDITOR="test-editor --flag"
+    source "$module"
+    [ -z "$EDITOR" ] && [ -z "$VISUAL" ] || exit 1
+    [ "$(edit "file with spaces")" = "$(printf "%s\n" --flag "file with spaces")" ] || exit 1
+    unset -f edit
+    edit() { printf "%s\n" custom-editor; }
+    source "$module"
+    [ "$(edit)" = custom-editor ] || exit 1
+    unset -f edit
+    alias edit="custom-edit"
+    source "$module"
+    alias edit | command grep -q custom-edit || exit 1
+    if typeset -f edit >/dev/null 2>&1; then exit 1; fi
+  '
+  pass "$shell editor preferences and wrapper ownership"
+done
+
 # Locale selection uses one discovery command and respects explicit overrides.
 mkdir -p "$test_root/locale-bin"
 cat > "$test_root/locale-bin/locale" <<'LOCALE'
