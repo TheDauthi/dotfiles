@@ -53,8 +53,8 @@ _open_fpp() {
   local buffer_file="$1"
   trap 'rm -f -- "$buffer_file"' EXIT
   trap 'exit 1' HUP INT TERM
-  # Preserve the original piped-input behavior of PathPicker.
-  cat "$buffer_file" | fpp
+  # Terminal history is chronological; start at the most recent entry.
+  fpp --execute-keys END < "$buffer_file"
 }
 
 _show_bindings() {
@@ -103,7 +103,7 @@ _open_printscreen() {
   local buffer_file="$1"
   trap 'rm -f -- "$buffer_file"' EXIT
   trap 'exit 1' HUP INT TERM
-  "${VISUAL:-${EDITOR:-vi}}" "$buffer_file"
+  "${EDITOR:-vi}" "$buffer_file"
 }
 
 "$@"
