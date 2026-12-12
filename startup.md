@@ -91,6 +91,21 @@ for compatibility with the historical tmux bindings. Set it to `0` to leave
 the existing editing mode alone, independently of automatic tmux attachment.
 Set these in machine settings or after bootstrap and before feature loading.
 
+## Prompt selection
+
+`SHELLRC_PROMPT=auto` (default) replaces recognized bare Bash and Zsh
+defaults, including macOS defaults, while preserving distribution-configured
+Bash prompts, unfamiliar prompts, Bash PROMPT_COMMAND, Zsh right prompts,
+and configured oh-my-zsh themes. `off` leaves prompts and terminal titles
+alone. `force` assigns the shellrc prompt even when another prompt is set;
+it does not remove third-party hooks that may subsequently overwrite it.
+Set the option before feature loading.
+
+Shellrc-owned prompts use a non-breaking space delimiter for tmux copy-last.
+Preserved prompts may not support that binding. NO_COLOR and TERM=dumb
+disable shellrc prompt colors. Minishell should explicitly select its own
+prompt when implemented.
+
 ## login.d
 
 Loaded last, so it sees everything above, including local.d. Meant for
