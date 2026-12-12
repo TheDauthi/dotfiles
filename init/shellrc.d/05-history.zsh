@@ -9,11 +9,12 @@ if [[ -z "${HISTFILE+x}" ]]; then
 fi
 [[ -n "$HISTFILE" ]] && (( SAVEHIST > 0 )) || return 0
 
-case "$HISTSIZE" in
-  30|1000|10000) HISTSIZE=32768 ;;
-esac
-case "$SAVEHIST" in
-  1000|10000) SAVEHIST=32768 ;;
+# Treat the limits as a pair: a custom value indicates intentional setup.
+case "$HISTSIZE:$SAVEHIST" in
+  30:32768|1000:32768|10000:32768|1000:1000|10000:10000)
+    HISTSIZE=32768
+    SAVEHIST=32768
+    ;;
 esac
 (( HISTSIZE >= SAVEHIST )) || HISTSIZE=$SAVEHIST
 setopt hist_ignore_space hist_ignore_dups
