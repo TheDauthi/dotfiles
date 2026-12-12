@@ -19,12 +19,13 @@ _maximize_pane() {
     done
     if [ "$guard" -eq 0 ]; then
       tmux display 'Unable to maximize pane'
+      return 1
     fi
 
     new_pane=$(tmux display -t "$window" -p '#{pane_id}')
     tmux setw -t "$window" remain-on-exit off \; swap-pane -s "$current_pane" -t "$new_pane"
   else
-    $restore || tmux kill-pane
+    $restore || { tmux display-message 'Unable to restore maximized pane'; return 1; }
   fi
 }
 
@@ -55,20 +56,6 @@ _split_window() {
   else
     tmux split-window "$@"
   fi
-}
-
-_toggle_mouse() {
-  local old=$(tmux show -gv mouse)
-  local new=""
-
-  if [ "$old" = "on" ]; then
-    new="off"
-  else
-    new="on"
-  fi
-
-  tmux set -g mouse $new \; \
-    display "mouse: $new"
 }
 
 _edit_printscreen() {
