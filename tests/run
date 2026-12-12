@@ -249,6 +249,35 @@ for shell in bash zsh; do
     [ "$PATH" = "$HOME/My Tools:$HOME/100%" ] || exit 1
   ' </dev/null
   pass "$shell PATH helpers"
+  run_logged "$shell" -ic '
+    fixture="$HOME/.shellrc/loader-order-test"
+    mkdir -p "$fixture/20-tools" "$fixture/40-target" || exit 1
+    ln -s 40-target "$fixture/30-link" || exit 1
+    for module in 10-init.sh 20-tools.sh 20-tools/10-common.sh 20-tools/90-extra.sh 40-target/50-module.sh .hidden.sh 60-specific.bash 60-specific.zsh; do
+      printf "%s\n" "printf \"%s\\n\" \"$module\" >> \"\$HOME/loader-order.log\"" > "$fixture/$module"
+    done
+    # The oracle is the original full-path find/grep/sort pipeline.
+    expected="$(find -L "$fixture" | grep -E "\\.(sh|$RUNNING_SHELL)\$" | sort)"
+    expected_order=""
+    while IFS= read -r module; do
+      label="${module#"$fixture/"}"
+      case "$label" in
+        30-link/*) label="40-target/${label#30-link/}" ;;
+      esac
+      expected_order="${expected_order:+$expected_order
+}$label"
+    done <<< "$expected"
+    rm -f "$HOME/loader-order.log"
+    _load_shellrc_path loader-order-test
+    actual_order="$(cat "$HOME/loader-order.log")"
+    if [ "$actual_order" != "$expected_order" ]; then
+      printf "Expected:\n%s\nActual:\n%s\n" "$expected_order" "$actual_order"
+      exit 1
+    fi
+    printf "%s\n" "$actual_order"
+    rm -rf "$fixture"
+  ' </dev/null
+  pass "$shell recursive module load order"
   if [[ "$verbose" == true ]]; then
     cat "$test_root/current.log"
   fi
