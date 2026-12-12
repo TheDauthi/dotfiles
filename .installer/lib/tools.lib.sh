@@ -204,10 +204,9 @@ _tools_ask() {
 # "current" at it, link the command into ~/.shellrc/opt/bin, then remove
 # older versions.
 _tools_fetch() {
-  local os="$1" arch="$2"
+  local os="$1" arch="$2" tag="${3:-}"
 
-  local tag
-  if ! tag="$(_tools_latest_tag "${TOOL_REPO}")"; then
+  if [[ -z "$tag" ]] && ! tag="$(_tools_latest_tag "${TOOL_REPO}")"; then
     info "${TOOL_COMMAND}: couldn't find the latest release of ${TOOL_REPO}"
     return 1
   fi
@@ -302,7 +301,7 @@ _tools_process() {
       success "${TOOL_COMMAND}: local ${local_version} is the latest"
       return
     fi
-    _tools_fetch "$os" "$arch"
+    _tools_fetch "$os" "$arch" "$tag"
     return
   fi
 
