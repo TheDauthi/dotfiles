@@ -15,12 +15,21 @@ if [ -z "${BASH_COMPLETION_VERSINFO+x}" ] &&
   unset _bash_completion
 fi
 
-# Modern bash-completion can load command definitions lazily.
-# Do not register a fallback over an already registered or loadable completion.
-_shellrc_has_bash_completion() {
-  complete -p "$1" >/dev/null 2>&1 && return 0
-  declare -F _completion_loader >/dev/null || return 1
-  # Use the framework's own lookup, including user and Homebrew paths.
-  _completion_loader "$1" >/dev/null 2>&1 || :
-  complete -p "$1" >/dev/null 2>&1
+# Only resolve standard-command completions when first requested.
+_shellrc_load_standard_completion() {
+  local completion_command="$1"
+  shift
+  complete -r "$completion_command"
+  if declare -F _completion_loader >/dev/null; then
+    _completion_loader "$completion_command" "$@" || :
+    local registration
+    registration="$(complete -p "$completion_command" 2>/dev/null)" || registration=
+    case "$registration" in
+      *' -F _minimal '*|*' -F _comp_complete_minimal '*) ;;
+      ?*) return 124 ;;
+    esac
+  fi
+  complete -r "$completion_command" 2>/dev/null || :
+  source "$HOME/.shellrc/shellrc.d/60-$completion_command-completion.inc"
+  return 124
 }

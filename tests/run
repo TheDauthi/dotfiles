@@ -545,12 +545,16 @@ run_logged bash --noprofile --norc -c '
   [[ "$(complete -p git)" == *custom-completion* ]] || exit 1
   [[ "$(complete -p upto)" == *custom-upto* ]] || exit 1
   if command -v ssh >/dev/null; then
+    [[ "$(complete -p ssh)" == *_shellrc_load_standard_completion* ]] || exit 1
+    _shellrc_load_standard_completion ssh "" "" || [ "$?" = 124 ] || exit 1
     [[ "$(complete -p ssh)" == *system-completion* ]] || exit 1
   fi
   [ "$COMP_WORDBREAKS" = "$original_wordbreaks" ] || exit 1
   if command -v git >/dev/null; then
     complete -r git
     source "$module_dir/60-git-completion.bash"
+    [[ "$(complete -p git)" == *_shellrc_load_standard_completion* ]] || exit 1
+    _shellrc_load_standard_completion git "" "" || [ "$?" = 124 ] || exit 1
     [[ "$(complete -p git)" == *system-completion* ]] || exit 1
   fi
 '
