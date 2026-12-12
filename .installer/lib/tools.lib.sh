@@ -179,7 +179,10 @@ _tools_system_command() {
 # Version of the local copy, from the name of the directory "current" points to
 _tools_local_version() {
   local current="${TOOLS_OPT}/${TOOL_COMMAND}/current"
-  [[ -L "$current" ]] || return 1
+  local executable="${TOOLS_BIN}/${TOOL_COMMAND}"
+  [[ -L "$current" && -f "$current/${TOOL_PATH}" && -x "$current/${TOOL_PATH}" ]] || return 1
+  [[ -L "$executable" && -x "$executable" ]] || return 1
+  [[ "$(readlink "$executable")" == "../${TOOL_COMMAND}/current/${TOOL_PATH}" ]] || return 1
   basename "$(readlink "$current")"
 }
 
