@@ -42,9 +42,7 @@ resolve_install_mode "$requested_install_mode"
 [[ "$minimal" == true ]] || ask_gnu_tools
 
 install_shellrc_links
-if [[ "$SHELLRC_INSTALL_MODE" == managed ]]; then
-  install_dotfile_links
-fi
+install_dotfile_links
 persist_install_mode "$requested_install_mode"
 remove_legacy_plugin_links
 
@@ -65,7 +63,7 @@ if [[ "${install_mode}" == "update" ]]; then
   bash "${SCRIPT_PATH}/install.d/lang" --update
 fi
 
-if [[ "$SHELLRC_INSTALL_MODE" == managed ]]; then
+if component_is_managed tmux && component_links_installed tmux; then
   install_tmux_plugins
 fi
 
@@ -117,7 +115,7 @@ note_bash_completion() {
 
 note_bash_completion
 
-if [[ "$SHELLRC_INSTALL_MODE" == managed ]]; then
+if component_is_managed zsh && component_links_installed zsh; then
   offer_oh_my_zsh
 fi
 

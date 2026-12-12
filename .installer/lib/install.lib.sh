@@ -134,22 +134,49 @@ install_shellrc_links() {
   done
 }
 
+# Keep component ownership and file mapping independent of the install mode.
+component_is_managed() {
+  [[ "${SHELLRC_INSTALL_MODE:-managed}" == managed ]] && return 0
+  case " ${SHELLRC_MANAGED_COMPONENTS:-} " in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+component_filemap() {
+  case "$1" in
+    bash) printf '%s\n' '.bashrc=files/bash/bashrc' '.bash_profile=files/bash/bash_profile' ;;
+    zsh)  printf '%s\n' '.zshrc=files/zsh/zshrc' ;;
+    vim)  printf '%s\n' '.vimrc=files/vim/vimrc' ;;
+    tmux) printf '%s\n' '.tmux.conf=files/tmux/tmux.conf' '.tmuxrc=files/tmux/tmuxrc' ;;
+    *) return 1 ;;
+  esac
+}
+
+install_component_links() {
+  local component="$1" filemap
+  case "$component" in bash|zsh|vim|tmux) ;; *) fail "Unknown component: $component" ;; esac
+  cd "$HOME" || fail "Cannot cd to $HOME"
+  while IFS= read -r filemap; do
+    link_file ".shellrc/dotfiles/${filemap#*=}" "${filemap%%=*}"
+  done < <(component_filemap "$component")
+}
+
+# Check ownership after conflict handling. A skipped custom file is not ours.
+component_links_installed() {
+  local filemap destination source
+  while IFS= read -r filemap; do
+    destination="$HOME/${filemap%%=*}"
+    source=".shellrc/dotfiles/${filemap#*=}"
+    [[ "$(readlink "$destination" 2>/dev/null)" == "$source" && -e "$destination" ]] || return 1
+  done < <(component_filemap "$1")
+}
+
 install_dotfile_links() {
-  cd "${HOME}" || fail "Cannot cd to ${HOME}"
-
-  declare -a DOTMAP=(
-    ".bashrc=files/bash/bashrc"
-    ".bash_profile=files/bash/bash_profile"
-    ".zshrc=files/zsh/zshrc"
-    ".vimrc=files/vim/vimrc"
-    ".tmux.conf=files/tmux/tmux.conf"
-    ".tmuxrc=files/tmux/tmuxrc"
-  )
-
-  for filemap in "${DOTMAP[@]}"; do
-    DEST="${filemap%%=*}"
-    SRC="${filemap#*=}"
-    link_file ".shellrc/dotfiles/${SRC}" "${DEST}"
+  local component
+  for component in bash zsh vim tmux; do
+    component_is_managed "$component" || continue
+    install_component_links "$component"
   done
 }
 
@@ -166,7 +193,7 @@ remove_legacy_plugin_links() {
 
 show_integration_instructions() {
   [[ "$SHELLRC_INSTALL_MODE" == integrated ]] || return 0
-  info "Integrated installation: application configuration was left untouched."
+  info "Integrated installation: only explicitly managed application components are configured."
   info "Add these lines to your interactive Bash or Zsh startup file:"
   info '  source "$HOME/.shellrc/init"'
   info '  shellrc_load'
