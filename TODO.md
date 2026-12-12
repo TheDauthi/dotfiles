@@ -2,6 +2,8 @@
 
 ## Tmux and clipboard
 
+- Retain Alt-C copy mode and tmux-pain-control pending further binding review. Consider whether Alt-PageUp is redundant. Preserve pain-control's divider-oriented split conventions and custom pane maximization; review Prefix+l collision later.
+
 - Audit clipboard integration, including `init/shellrc.d/06-clip.sh`, tmux copy-mode bindings, and copy-last behavior. The implementation dates back to tmux 1.6 workarounds. Check native clipboard support, OSC 52, SSH clients, and local clipboard providers before replacing anything; retain compatibility with the supported tmux version floor.
 - Identify which tmux bindings actually require shell emacs editing mode today. Keep the default enabled and make it configurable; revisit the requirement after auditing the bindings.
 - Preserve grouped sessions and existing keybindings unless a change is explicitly agreed.
