@@ -191,6 +191,18 @@ for shell in bash zsh; do
   fi
   grep -qx SHELLRC_SMOKE_OK "$test_root/current.log" || fail "$shell did not reach smoke marker"
   pass "$shell interactive startup"
+  # SHELL describes the login shell, not necessarily the running shell.
+  case "$shell" in
+    bash) other_shell=zsh ;;
+    zsh) other_shell=bash ;;
+  esac
+  run_logged env SHELL="/bin/$other_shell" EXPECTED_SHELL="$shell" "$shell" -ic '
+    [ "$RUNNING_SHELL" = "$EXPECTED_SHELL" ] &&
+    [ "$(_detect_shell)" = "$EXPECTED_SHELL" ] &&
+    "is_$EXPECTED_SHELL" &&
+    if [ "$EXPECTED_SHELL" = bash ]; then ! is_zsh; else ! is_bash; fi
+  ' </dev/null
+  pass "$shell detection with mismatched login shell"
   if [[ "$verbose" == true ]]; then
     cat "$test_root/current.log"
   fi

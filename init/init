@@ -55,21 +55,18 @@ _build_load_regex()
 # trying to init the incorrect one.
 _detect_shell()
 {
-  local SHELL_COMMAND=$(basename -- "$(ps -p $$ | tail -1 | awk '{print $NF}')")
-
-  if [[ "${SHELL_COMMAND}" =~ bash ]]; then
-    echo 'bash';
-  elif [[ "${SHELL_COMMAND}" =~ zsh ]]; then
-    echo 'zsh';
+  if [ -n "${ZSH_VERSION:-}" ]; then
+    printf '%s\n' zsh
+  elif [ -n "${BASH_VERSION:-}" ]; then
+    printf '%s\n' bash
   else
-    echo 'bash'
+    # Preserve the historical fallback until generic sh is supported.
+    printf '%s\n' bash
   fi
 }
 
 _load_shell_init()
 {
-  RUNNING_SHELL=$(_detect_shell)
-
   local INIT_FILE="${HOME}/.shellrc/shell.conf.d/init.${RUNNING_SHELL}"
 
   if [ -e "${INIT_FILE}" ]; then
@@ -155,13 +152,11 @@ is_linux() {
 }
 
 is_zsh() {
-  local RUNNING_SHELL="$(_detect_shell)"
-  [[ "${RUNNING_SHELL}" == "zsh" ]] || return 1
+  [ -n "${ZSH_VERSION:-}" ]
 }
 
 is_bash() {
-  local RUNNING_SHELL="$(_detect_shell)"
-  [[ "${RUNNING_SHELL}" == "bash" ]] || return 1;
+  [ -n "${BASH_VERSION:-}" ] && [ -z "${ZSH_VERSION:-}" ]
 }
 
 _load_environment_init() {
@@ -201,6 +196,7 @@ if ! __is_callable _init_shellrc ; then
   _init_shellrc() {
     _load_settings
     _detect_platform
+    RUNNING_SHELL=$(_detect_shell)
 
     _load_shell_init
     # Load shell-specific init functions
