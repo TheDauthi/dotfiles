@@ -106,6 +106,14 @@ Preserved prompts may not support that binding. NO_COLOR and TERM=dumb
 disable shellrc prompt colors. Minishell should explicitly select its own
 prompt when implemented.
 
+## Command colors and listing aliases
+
+Shellrc preserves existing LS_COLORS, CLICOLOR, aliases and functions when
+installing color and listing defaults. A nonempty NO_COLOR prevents shellrc
+from adding color options; it does not erase existing preferences. Listing
+aliases share the detected GNU or BSD ls color option, or use no color
+option if neither is supported.
+
 ## login.d
 
 Loaded last, so it sees everything above, including local.d. Meant for

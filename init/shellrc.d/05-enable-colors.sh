@@ -24,7 +24,7 @@ _shellrc_default_alias ls "ls -F${_shellrc_ls_color_option:+ $_shellrc_ls_color_
 
 # Probe grep once; fgrep and egrep are legacy forms of the same utility
 # on the supported GNU/BSD systems.
-if [ -z "${NO_COLOR:-}" ] && (command grep --color=auto -e '' /dev/null >/dev/null 2>&1; [ "$?" -le 1 ]); then
+if [ -z "${NO_COLOR:-}" ] && command grep --color=auto -e '' >/dev/null 2>&1 <<<'probe'; then
   _shellrc_default_alias grep 'grep --color=auto'
   _shellrc_default_alias fgrep 'fgrep --color=auto'
   _shellrc_default_alias egrep 'egrep --color=auto'

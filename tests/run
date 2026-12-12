@@ -429,6 +429,55 @@ if command -v zsh >/dev/null 2>&1; then
   pass "zsh prompt selection and opt-outs"
 fi
 
+# Progressive alias and color defaults.
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged "$shell" -c '
+    source "$HOME/.shellrc/init"
+    alias ls="custom-list"
+    grep() { printf "%s\n" custom-grep; }
+    LS_COLORS=
+    CLICOLOR=0
+    unset NO_COLOR
+    source "$HOME/.shellrc/shellrc.d/05-enable-colors.sh"
+    [ -z "$LS_COLORS" ] && [ "$CLICOLOR" = 0 ] || exit 1
+    alias ls | command grep -q custom-list || exit 1
+    [ "$(grep)" = custom-grep ] || exit 1
+    if alias grep >/dev/null 2>&1; then exit 1; fi
+    _shellrc_default_alias custom_test "printf test"
+    alias custom_test >/dev/null || exit 1
+    _shellrc_default_alias custom_test "printf changed"
+    alias custom_test | command grep -q "printf test"
+  '
+  pass "$shell preserves existing color settings, aliases and functions"
+  run_logged "$shell" -c '
+    source "$HOME/.shellrc/init"
+    unset LS_COLORS CLICOLOR
+    NO_COLOR=1
+    source "$HOME/.shellrc/shellrc.d/05-enable-colors.sh"
+    [ -z "${LS_COLORS+x}${CLICOLOR+x}" ] || exit 1
+    [ -z "$_shellrc_ls_color_option" ] || exit 1
+    alias ls | command grep -q "ls -F" || exit 1
+    if alias grep >/dev/null 2>&1; then exit 1; fi
+    source "$HOME/.shellrc/shellrc.d/80-ls-aliases.bash"
+    alias ll | command grep -q "ls -alF"
+  '
+  pass "$shell NO_COLOR does not introduce color options"
+done
+
+run_logged bash --noprofile --norc -c '
+  source "$HOME/.shellrc/init"
+  unset NO_COLOR
+  source "$HOME/.shellrc/shellrc.d/05-enable-colors.sh"
+  source "$HOME/.shellrc/shellrc.d/80-ls-aliases.bash"
+  case "$_shellrc_ls_color_option" in
+    --color=auto|-G) alias ll | command grep -q -- "$_shellrc_ls_color_option" ;;
+    "") alias ll | command grep -q "ls -alF" ;;
+    *) exit 1 ;;
+  esac
+'
+pass "bash listing aliases reuse detected color support"
+
 # Verify shell defaults and opt-outs in independent interactive shells.
 for shell in bash zsh; do
   command -v "$shell" >/dev/null 2>&1 || continue
