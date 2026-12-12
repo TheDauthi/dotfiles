@@ -78,22 +78,34 @@ fbr() {
   git checkout $(echo "$branch" | sed "s/.* //" | sed "s#remotes/[^/]*/##")
 }
 
-# An alias named v (oh-my-zsh's fasd plugin has one) would break the
-# definition below
-unalias v 2>/dev/null
-
-# fasd & fzf change directory - open best matched file using `fasd` if given argument, filter output of `fasd` using `fzf` else
-v() {
-    [ $# -gt 0 ] && fasd -f -e ${EDITOR} "$*" && return
-    local file
-    file="$(fasd -Rfl "$1" | fzf -1 -0 --no-sort +m)" && vi "${file}" || return 1
-}
-
-unalias j 2>/dev/null
-
-# fasd & fzf change directory - jump using `fasd` if given argument, filter output of `fasd` using `fzf` else
-j() {
-    [ $# -gt 0 ] && fasd_cd -d "$*" && return
-    local dir
-    dir="$(fasd -Rdl "$1" | fzf -1 -0 --no-sort +m)" && cd "${dir}" || return 1
-}
+# Enhance only the shortcuts that shellrc initialized, never caller aliases.
+# fasd's multi-token ranking is unchanged; pass search arguments separately.
+if command -v fasd >/dev/null 2>&1; then
+  if [ "${_shellrc_fasd_v_owned:-0}" = 1 ] &&
+      [ "$(alias v 2>/dev/null)" = "${_shellrc_fasd_v_alias:-}" ]; then
+    unalias v 2>/dev/null || :
+    function v {
+      if [ "$#" -gt 0 ]; then
+        fasd -f -e "${EDITOR:-vi}" "$@" && return 0
+      fi
+      local selected_file
+      selected_file="$(fasd -Rfl "$@" | fzf -1 -0 --no-sort +m)" || return 1
+      [ -n "$selected_file" ] || return 1
+      vi "$selected_file"
+    }
+  fi
+  if [ "${_shellrc_fasd_j_owned:-0}" = 1 ] &&
+      [ "$(alias j 2>/dev/null)" = "${_shellrc_fasd_j_alias:-}" ] &&
+      typeset -f fasd_cd >/dev/null 2>&1; then
+    unalias j 2>/dev/null || :
+    function j {
+      if [ "$#" -gt 0 ]; then
+        fasd_cd -d "$@" && return 0
+      fi
+      local selected_directory
+      selected_directory="$(fasd -Rdl "$@" | fzf -1 -0 --no-sort +m)" || return 1
+      [ -n "$selected_directory" ] || return 1
+      cd -- "$selected_directory"
+    }
+  fi
+fi
