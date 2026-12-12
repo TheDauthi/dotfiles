@@ -164,7 +164,7 @@ _tools_system_path() {
   local entry result=""
   local IFS=:
   for entry in $PATH; do
-    [[ "$entry" == "${SHELLRC_PATH}"* ]] && continue
+    [[ "$entry" == "${SHELLRC_PATH}" || "$entry" == "${SHELLRC_PATH}/"* ]] && continue
     result="${result:+$result:}$entry"
   done
   echo "$result"
@@ -279,14 +279,39 @@ _tools_cygwin_hint() {
 ###
 # Decide what to do for the tool currently loaded. MODE is install or update.
 #
-# A local copy, once fetched, is ours to manage: install leaves it alone and
-# update moves it to the latest release. Without one, a system copy that's
-# new enough is used as is; a missing or too-old one gets an offer to fetch.
+# Prefer a sufficient system copy. Otherwise use a valid managed copy,
+# checking for updates only in update mode, or offer to fetch one.
+
+# Retire only the known managed command link and its version directory.
+# Do not remove unrelated files occupying the command path.
+_tools_retire_local() {
+  local executable="${TOOLS_BIN}/${TOOL_COMMAND}"
+  local directory="${TOOLS_OPT}/${TOOL_COMMAND}"
+
+  if [[ -L "$executable" && "$(readlink "$executable")" == "../${TOOL_COMMAND}/current/${TOOL_PATH}" ]]; then
+    unlink "$executable" || { info "${TOOL_COMMAND}: could not remove managed command link"; return 1; }
+  fi
+
+  [[ -e "$directory" || -L "$directory" ]] || return 0
+  # The tool directory belongs to the optional-tool installer.
+  rm -rf "$directory" || { info "${TOOL_COMMAND}: could not remove managed installation"; return 1; }
+  success "${TOOL_COMMAND}: retired redundant managed installation"
+}
 _tools_process() {
   local mode="$1"
   local os arch
   os="$(_tools_os)"
   arch="$(_tools_arch)"
+
+  local system_command="" system_version=""
+  if system_command="$(_tools_system_command)"; then
+    system_version="$(tool_version "$system_command")" || system_version=""
+    if [[ "$system_version" =~ ^[0-9]+([.][0-9]+)* ]] && _tools_version_ge "$system_version" "${TOOL_MIN_VERSION}"; then
+      _tools_retire_local || return 1
+      success "${TOOL_COMMAND}: using system ${system_version}"
+      return 0
+    fi
+  fi
 
   local local_version
   if local_version="$(_tools_local_version)"; then
@@ -305,14 +330,6 @@ _tools_process() {
     return
   fi
 
-  local system_command system_version=""
-  if system_command="$(_tools_system_command)"; then
-    system_version="$(tool_version "$system_command")"
-    if _tools_version_ge "$system_version" "${TOOL_MIN_VERSION}"; then
-      success "${TOOL_COMMAND}: using system ${system_version}"
-      return
-    fi
-  fi
 
   if [[ "$os" == "cygwin" ]]; then
     _tools_cygwin_hint
@@ -332,7 +349,9 @@ _tools_process() {
   fi
 
   local reason="not installed"
-  [[ -n "$system_version" ]] && reason="system ${system_version} is older than ${TOOL_MIN_VERSION}"
+  if [[ -n "$system_command" ]]; then
+    reason="system version is insufficient or unknown (need ${TOOL_MIN_VERSION})"
+  fi
 
   if ! _tools_ask "${TOOL_COMMAND}: ${reason}. Fetch the latest into ${TOOLS_OPT}?"; then
     info "${TOOL_COMMAND}: skipped; 'shellrc tools' fetches it later"
