@@ -221,6 +221,34 @@ for shell in bash zsh; do
     done
   ' </dev/null
   pass "$shell platform detection"
+  run_logged "$shell" -ic '
+    mkdir -p "$HOME/My Tools" "$HOME/100%" "$HOME/[literal]" || exit 1
+    PATH=":/bin::/bin:$HOME/My Tools:$HOME/100%:$HOME/[literal]:.:/usr/bin:"
+    _cleanup_path
+    [ "$PATH" = "/bin:$HOME/My Tools:$HOME/100%:$HOME/[literal]:.:/usr/bin" ] || exit 1
+    pathremove "$HOME/[literal]" /bin
+    [ "$PATH" = "$HOME/My Tools:$HOME/100%:.:/usr/bin" ] || exit 1
+    pathprepend "$HOME/100%" "$HOME/My Tools"
+    [ "$PATH" = "$HOME/My Tools:$HOME/100%:.:/usr/bin" ] || exit 1
+    pathappend "$HOME/My Tools" "$HOME/[literal]"
+    [ "$PATH" = "$HOME/100%:.:/usr/bin:$HOME/My Tools:$HOME/[literal]" ] || exit 1
+    PATH="/missing-directory:/bin:/bin"
+    pathremove /bin
+    [ "$PATH" = /missing-directory ] || exit 1
+    pathappend /missing-directory
+    pathprepend /missing-directory
+    [ "$PATH" = /missing-directory ] || exit 1
+    pathremove /missing-directory
+    [ -z "$PATH" ] || exit 1
+    PATH="::"
+    _cleanup_path
+    [ -z "$PATH" ] || exit 1
+    pathprepend "$HOME/My Tools"
+    [ "$PATH" = "$HOME/My Tools" ] || exit 1
+    pathappend "$HOME/100%"
+    [ "$PATH" = "$HOME/My Tools:$HOME/100%" ] || exit 1
+  ' </dev/null
+  pass "$shell PATH helpers"
   if [[ "$verbose" == true ]]; then
     cat "$test_root/current.log"
   fi

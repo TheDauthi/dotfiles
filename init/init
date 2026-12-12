@@ -74,36 +74,62 @@ _load_shell_init()
   fi
 }
 
-pathremove() {
-  for ARG in "$@"; do
-    PATH=${PATH//":$ARG:"/":"} # delete any instances in the middle
-    PATH=${PATH/#"$ARG:"/} # delete any instance at the beginning
-    PATH=${PATH/%":$ARG"/} # delete any instance in the at the end
+# Filter PATH using literal component comparisons. Empty components are
+# discarded; an explicit "." is retained. With no arguments, deduplicate.
+_path_filter() {
+  local remaining="$PATH" entry result="" excluded skip
+  while :; do
+    entry="${remaining%%:*}"
+    skip=false
+    if [ -z "$entry" ]; then
+      skip=true
+    else
+      for excluded in "$@"; do
+        if [ "$entry" = "$excluded" ]; then
+          skip=true
+          break
+        fi
+      done
+    fi
+    if [ "$skip" = false ]; then
+      case ":$result:" in
+        *":$entry:"*) ;;
+        *) result="${result:+$result:}$entry" ;;
+      esac
+    fi
+    case "$remaining" in
+      *:*) remaining="${remaining#*:}" ;;
+      *) break ;;
+    esac
   done
+  PATH="$result"
+}
+
+pathremove() {
+  _path_filter "$@"
 }
 
 pathappend() {
-  for ARG in "$@"; do
-    pathremove "$ARG"
-
-    if [ -d "$ARG" ] && [[ ":$PATH:" != *":$ARG:"* ]]; then
-      PATH="${PATH:+"$PATH:"}$ARG"
-    fi
+  local directory
+  for directory in "$@"; do
+    [ -d "$directory" ] || continue
+    pathremove "$directory"
+    PATH="${PATH:+$PATH:}$directory"
   done
 }
 
 pathprepend() {
-  for ARG in "$@"; do
-    pathremove "$ARG"
-    if [ -d "$ARG" ] && [[ ":$PATH:" != *":$ARG:"* ]]; then
-        PATH="$ARG${PATH:+":$PATH"}"
-    fi
+  local directory
+  for directory in "$@"; do
+    [ -d "$directory" ] || continue
+    pathremove "$directory"
+    PATH="$directory${PATH:+:$PATH}"
   done
 }
 
-# Removes duplicates from path. Important on Cygwin.
+# Removes duplicates and implicit current-directory entries.
 _cleanup_path() {
-  PATH=$(echo "$PATH" | awk -v RS=':' -v ORS=":" '!a[$1]++{if (NR > 1) printf ORS; printf $a[$1]}')  
+  _path_filter
 }
 
 ###
