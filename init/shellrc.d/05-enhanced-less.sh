@@ -1,5 +1,8 @@
-# make less more friendly for non-text input files, see lesspipe(1)
-[ -x /usr/bin/lesspipe ] && eval "$(SHELL=/bin/sh lesspipe)"
+# Use lesspipe only when the caller has not configured a preprocessor.
+# An explicitly empty value is also a preference.
+if [ -z "${LESSOPEN+x}${LESSCLOSE+x}" ] && [ -x /usr/bin/lesspipe ]; then
+  eval "$(SHELL=/bin/sh /usr/bin/lesspipe)"
+fi
 
-# Exported so git, man and anything else that pages through less get it too
-export LESS="-FSXRc"
+# Default pager options, without replacing the caller's configuration.
+export LESS="${LESS--FSXRc}"

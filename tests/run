@@ -339,6 +339,28 @@ for shell in bash zsh; do
 done
 mv "$test_root/settings.before-precedence" "$HOME/.shellrc/local.d/settings.sh"
 
+# Pager defaults must preserve existing values, including explicit emptiness.
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged "$shell" -c '
+    module="$HOME/.shellrc/shellrc.d/05-enhanced-less.sh"
+    unset LESS
+    LESSOPEN=custom-open
+    LESSCLOSE=custom-close
+    source "$module"
+    [ "$LESS" = -FSXRc ] && [ "$LESSOPEN" = custom-open ] && [ "$LESSCLOSE" = custom-close ] || exit 1
+    LESS=-R
+    source "$module"
+    [ "$LESS" = -R ] || exit 1
+    LESS=
+    LESSOPEN=
+    unset LESSCLOSE
+    source "$module"
+    [ -z "$LESS" ] && [ -z "$LESSOPEN" ] && [ -z "${LESSCLOSE+x}" ]
+  '
+  pass "$shell pager defaults preserve user settings"
+done
+
 # Verify shell defaults and opt-outs in independent interactive shells.
 for shell in bash zsh; do
   command -v "$shell" >/dev/null 2>&1 || continue
