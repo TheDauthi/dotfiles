@@ -55,6 +55,39 @@ bash install --minimal </dev/null
 [[ "$(cat "$HOME/.vimrc")" == "existing configuration" ]] || fail "Existing configuration modified"
 printf 'PASS: unattended conflict preservation\n'
 
+# --yes must preserve conflicting configuration, not delete it.
+bash install --minimal --yes </dev/null
+check_links
+shopt -s nullglob
+backups=("$HOME"/.vimrc.20*)
+[[ ${#backups[@]} -eq 1 ]] || fail "Expected one vimrc backup"
+[[ "$(cat "${backups[0]}")" == "existing configuration" ]] || fail "Backup content changed"
+printf 'PASS: unattended backup and replacement\n'
+
+# Exercise the backup helper with a deterministic timestamp.
+(
+  source .installer/lib/logging.lib.sh
+  source .installer/lib/install.lib.sh
+  date() { printf '%s\n' 20000101T000000Z; }
+  cd "$test_root"
+  printf 'first\n' > configuration
+  backup_file configuration
+  printf 'second\n' > configuration
+  backup_file configuration
+  [[ "$(cat configuration.20000101T000000Z)" == first ]] &&
+    [[ "$(cat configuration.20000101T000000Z.1)" == second ]]
+) || fail "Backup collision handling failed"
+printf 'PASS: backup collision preservation\n'
+
+# An incomplete checkout must not report a successful installation.
+mv files/vim/vimrc files/vim/vimrc.test-hidden
+if bash install --minimal </dev/null >"$test_root/missing-source.log" 2>&1; then
+  fail "Installer accepted a missing source"
+fi
+mv files/vim/vimrc.test-hidden files/vim/vimrc
+grep -q 'Missing link source:' "$test_root/missing-source.log" || fail "Missing source diagnostic"
+printf 'PASS: missing source fails installation\n'
+
 # Run an interactive shell without a terminal; auto-attach is disabled too.
 for shell in bash zsh; do
   if ! command -v "$shell" >/dev/null 2>&1; then
