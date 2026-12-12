@@ -123,6 +123,18 @@ formatting requires column and leaves existing aliases/functions alone.
 preserve-env list, subject to sudo policy; set it to `0` to disable the
 wrapper. Existing sudo aliases and functions are preserved.
 
+## History
+
+`SHELLRC_HISTORY=1` (default) improves stock history limits to 32768,
+enables duplicate/space suppression defaults and incremental persistence.
+Custom limits, history paths and Bash exclusion settings are retained.
+Bash appends its history writer after existing prompt hooks, including
+indexed-array hooks. Zsh retains existing share_history and
+inc_append_history_time settings rather than enabling conflicting options.
+Set `SHELLRC_HISTORY=0` before feature loading to leave all history
+configuration alone. Stock numeric values cannot be distinguished from
+intentional choices of the same values; use the opt-out in that case.
+
 ## login.d
 
 Loaded last, so it sees everything above, including local.d. Meant for
