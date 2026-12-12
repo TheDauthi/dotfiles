@@ -13,3 +13,7 @@
 ## Bootstrap settings
 
 - Consider moving `local.d/settings.sh` to a dedicated bootstrap settings path. Preserve existing installations and define migration/precedence before changing the location.
+
+## Startup performance
+
+- Profile individual Zsh startup modules, especially completion caches, fzf and optional oh-my-zsh. Measure prompt rendering separately from startup. Aim for warm startup below 20 ms where practical without sacrificing functionality.
