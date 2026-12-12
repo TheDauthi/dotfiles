@@ -152,7 +152,9 @@ intentional choices of the same values; use the opt-out in that case.
 Bash loads system bash-completion before shellrc completion definitions.
 Git and SSH prefer existing or system definitions, falling back to bundled
 scripts when unavailable. The shellrc upto command also preserves an
-existing completion registration. Zsh retains native completion initialization
+existing completion registration. Standalone Zsh defaults to native interactive menu selection when initializing
+its own completion system, without replacing an existing menu style. Existing
+completion frameworks retain ownership. Zsh retains native completion initialization
 and bashcompinit for compatibility pending a consumer audit.
 
 ## Fzf defaults

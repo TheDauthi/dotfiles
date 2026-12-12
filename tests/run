@@ -582,6 +582,23 @@ for shell in bash zsh; do
   pass "$shell fzf preserves existing environment and alias"
 done
 
+# Standalone Zsh completion gets menu selection without overriding configuration.
+if command -v zsh >/dev/null 2>&1; then
+  run_logged zsh -f -c '
+    source "$HOME/.shellrc/shellrc.d/02-enable-bash-completion.zsh"
+    zstyle -a ":completion:*" menu menu_style &&
+      [[ "$menu_style[1]" = select ]]
+  '
+  pass "standalone zsh defaults to interactive completion menu"
+  run_logged zsh -f -c '
+    zstyle ":completion:*" menu no
+    source "$HOME/.shellrc/shellrc.d/02-enable-bash-completion.zsh"
+    zstyle -a ":completion:*" menu menu_style &&
+      [[ "$menu_style[1]" = no ]]
+  '
+  pass "standalone zsh preserves configured completion menu"
+fi
+
 # Preserve native Zsh Tab completion and the existing Ctrl-G binding.
 if command -v zsh >/dev/null 2>&1; then
   run_logged zsh -f -c '
