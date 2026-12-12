@@ -6,6 +6,8 @@ initialize_settings() {
 # Machine settings for ~/.shellrc. Loaded before anything else, so every
 # part of the config sees them. Uncomment and change what you need.
 
+# SHELLRC_UMASK=022               file creation mask (empty: preserve inherited)
+# SHELLRC_EMACS_MODE=1            emacs editing for tmux compatibility (0: preserve)
 # SHELLRC_TMUX_ATTACH=1           attach new interactive shells to tmux (0: off)
 # SHELLRC_TMUX_MODE=grouped       tmux sessions: grouped (each terminal its own
 #                                 view) or shared (all terminals mirror one)

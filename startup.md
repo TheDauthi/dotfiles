@@ -83,6 +83,14 @@ file after bootstrap take precedence over machine settings; other local.d
 modules still run later and can override them. The installer creates a
 commented template and reads it separately.
 
+## Shell defaults
+
+`SHELLRC_UMASK` defaults to `022`; set it to another mask or to an empty
+string to preserve the inherited mask. `SHELLRC_EMACS_MODE` defaults to `1`
+for compatibility with the historical tmux bindings. Set it to `0` to leave
+the existing editing mode alone, independently of automatic tmux attachment.
+Set these in machine settings or after bootstrap and before feature loading.
+
 ## login.d
 
 Loaded last, so it sees everything above, including local.d. Meant for
