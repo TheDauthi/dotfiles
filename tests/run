@@ -361,6 +361,74 @@ for shell in bash zsh; do
   pass "$shell pager defaults preserve user settings"
 done
 
+# Prompt selection: test literal defaults, user-owned prompts, and explicit modes.
+run_logged bash --noprofile --norc -ic '
+  module="$HOME/.shellrc/shellrc.d/05-color-prompt.bash"
+  unset SHELLRC_PROMPT PROMPT_COMMAND
+  TERM=dumb
+  for stock_prompt in "\s-\v\\$ " "\h:\W \u\\$ "; do
+    PS1="$stock_prompt"
+    source "$module"
+    [[ "$PS1" == *$"\u@\h:\w"* ]] || exit 1
+    [[ "$PS1" != "$stock_prompt" ]] || exit 1
+  done
+  for existing_prompt in "custom> " "\u@\h:\w\\$ "; do
+    PS1="$existing_prompt"
+    TERM=xterm
+    source "$module"
+    [[ "$PS1" == "$existing_prompt" ]] || exit 1
+  done
+  PS1="\s-\v\\$ "
+  PROMPT_COMMAND=:
+  source "$module"
+  [[ "$PS1" == "\s-\v\\$ " ]] || exit 1
+  unset PROMPT_COMMAND
+  SHELLRC_PROMPT=off
+  source "$module"
+  [[ "$PS1" == "\s-\v\\$ " ]] || exit 1
+  SHELLRC_PROMPT=force
+  NO_COLOR=1
+  PS1="custom> "
+  source "$module"
+  [[ "$PS1" == *"\u@\h:\w"* && "$PS1" != *"\033["* ]]
+' </dev/null
+pass "bash prompt selection and opt-outs"
+
+if command -v zsh >/dev/null 2>&1; then
+  run_logged zsh -f -ic '
+    module="$HOME/.shellrc/shellrc.d/90-prompt.zsh"
+    unset SHELLRC_PROMPT ZSH_THEME
+    RPROMPT=
+    TERM=dumb
+    for stock_prompt in "%m%# " "%n@%m %1~ %# "; do
+      PROMPT="$stock_prompt"
+      RPROMPT=
+      source "$module"
+      [[ "$PROMPT" == *"%n@%m:%~"* && "$PROMPT" != *"%F{"* ]] || exit 1
+    done
+    PROMPT="custom> "
+    RPROMPT="custom right"
+    source "$module"
+    [[ "$PROMPT" == "custom> " && "$RPROMPT" == "custom right" ]] || exit 1
+    PROMPT="%m%# "
+    RPROMPT=
+    ZSH_THEME=robbyrussell
+    source "$module"
+    [[ "$PROMPT" == "%m%# " ]] || exit 1
+    unset ZSH_THEME
+    SHELLRC_PROMPT=off
+    source "$module"
+    [[ "$PROMPT" == "%m%# " ]] || exit 1
+    SHELLRC_PROMPT=force
+    NO_COLOR=1
+    TERM=xterm
+    PROMPT="custom> "
+    source "$module"
+    [[ "$PROMPT" == *"%n@%m:%~"* && "$PROMPT" != *"%F{"* ]]
+  ' </dev/null
+  pass "zsh prompt selection and opt-outs"
+fi
+
 # Verify shell defaults and opt-outs in independent interactive shells.
 for shell in bash zsh; do
   command -v "$shell" >/dev/null 2>&1 || continue
