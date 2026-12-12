@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Measure interactive startup in a disposable HOME, without optional downloads.
+set -euo pipefail
+
+iterations="${1:-30}"
+if [[ $# -gt 1 || ! "$iterations" =~ ^[1-9][0-9]*$ ]]; then
+  printf 'Usage: %s [iterations]\n' "$0" >&2
+  exit 2
+fi
+
+repository_path="$(cd "$(dirname "$0")/.." && pwd)"
+test_root="$(mktemp -d)"
+trap 'rm -rf -- "$test_root"' EXIT
+export HOME="$test_root/home"
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export LC_ALL=C
+export SHELLRC_TMUX_ATTACH=0 LC_SHELLRC_TMUX_ATTACH=0
+unset BASH_ENV ENV ZDOTDIR TMUX STY ZSH CDPATH
+mkdir -p "$HOME/.shellrc/dotfiles"
+(cd "$repository_path" && tar --exclude=.git -cf - .) | (cd "$HOME/.shellrc/dotfiles" && tar -xf -)
+cd "$HOME/.shellrc/dotfiles"
+bash install --minimal </dev/null >"$test_root/install.log" 2>&1 || {
+  cat "$test_root/install.log" >&2
+  exit 1
+}
+
+run_shell() {
+  "$@" </dev/null >"$test_root/startup.log" 2>&1 || {
+    cat "$test_root/startup.log" >&2
+    return 1
+  }
+}
+
+measure() {
+  local label="$1" iteration elapsed
+  shift
+  for iteration in 1 2 3; do
+    run_shell "$@" || return 1
+  done
+  elapsed="$(
+    TIMEFORMAT='%R'
+    { time (
+      for ((iteration=0; iteration<iterations; iteration++)); do
+        run_shell "$@" || exit 1
+      done
+    ); } 2>&1
+  )" || { printf '%s\n' "$elapsed" >&2; return 1; }
+  awk -v label="$label" -v seconds="$elapsed" -v count="$iterations" \
+    'BEGIN { printf "%-24s %9.2f ms/shell\n", label, seconds * 1000 / count }'
+}
+
+printf 'Warm startup: %s iterations per configuration (3 warmups)\n' "$iterations"
+printf 'Minimal installation; no tmux attachment or oh-my-zsh.\n\n'
+if command -v bash >/dev/null 2>&1; then
+  measure 'bash (no rc)' bash --norc -ic 'exit 0'
+  measure 'bash (shellrc)' bash -ic 'command -v pathprepend >/dev/null'
+fi
+if command -v zsh >/dev/null 2>&1; then
+  measure 'zsh (no rc)' zsh -f -ic 'exit 0'
+  measure 'zsh (shellrc)' zsh -ic 'command -v pathprepend >/dev/null'
+fi
