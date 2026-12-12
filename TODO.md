@@ -9,3 +9,7 @@
 ## Installer
 
 - Consider locking concurrent installer invocations and, separately, parallel dependency installation. Both are deferred.
+
+## Bootstrap settings
+
+- Consider moving `local.d/settings.sh` to a dedicated bootstrap settings path. Preserve existing installations and define migration/precedence before changing the location.
