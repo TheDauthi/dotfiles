@@ -11,8 +11,7 @@ link_file() {
       return 0
       ;;
     2)
-      mv "$dst" "$dst.$(date --utc +%FT%TZ)" || fail "Cannot back up $dst"
-      success "Backed up $dst"
+      backup_file "$dst"
       ;;
     3)
       unlink_or_remove "$dst" || fail "Cannot remove $dst"
@@ -23,6 +22,21 @@ link_file() {
 
   [[ ! -e "$dst" && ! -L "$dst" ]] || fail "Destination still exists: $dst"
   ln -s "$src" "$dst" || fail "Cannot link $src to $dst"
+}
+
+# Keep every backup, including multiple installations in the same second.
+backup_file() {
+  local destination="$1" timestamp backup_path sequence=0
+  timestamp="$(date -u +%Y%m%dT%H%M%SZ)" || fail "Cannot generate backup timestamp"
+  backup_path="$destination.$timestamp"
+
+  while [[ -e "$backup_path" || -L "$backup_path" ]]; do
+    sequence=$((sequence + 1))
+    backup_path="$destination.$timestamp.$sequence"
+  done
+
+  mv "$destination" "$backup_path" || fail "Cannot back up $destination"
+  success "Backed up $destination to $backup_path"
 }
 
 # Some non-GNU systems insist that deleting the contents of
