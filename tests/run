@@ -429,6 +429,64 @@ if command -v zsh >/dev/null 2>&1; then
   pass "zsh prompt selection and opt-outs"
 fi
 
+# Stub executable commands so wrapper tests never invoke real sudo or mount.
+mkdir -p "$test_root/wrapper-bin"
+for executable in sudo mount prename column; do
+  printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$@"' > "$test_root/wrapper-bin/$executable"
+  chmod +x "$test_root/wrapper-bin/$executable"
+done
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged env WRAPPER_BIN="$test_root/wrapper-bin" "$shell" -c '
+    source "$HOME/.shellrc/init"
+    pathprepend "$WRAPPER_BIN"
+    unset SHELLRC_SUDO_PRESERVE_ENV
+    source "$HOME/.shellrc/shellrc.d/99-sudo.sh"
+    expected="$(printf "%s\n" --preserve-env=TMUX,SSH_AUTH_SOCK -u test "argument with spaces")"
+    [ "$(sudo -u test "argument with spaces")" = "$expected" ] || exit 1
+    unset -f sudo
+    SHELLRC_SUDO_PRESERVE_ENV=0
+    source "$HOME/.shellrc/shellrc.d/99-sudo.sh"
+    if typeset -f sudo >/dev/null 2>&1; then exit 1; fi
+    SHELLRC_SUDO_PRESERVE_ENV=1
+    sudo() { printf "%s\n" custom-sudo; }
+    source "$HOME/.shellrc/shellrc.d/99-sudo.sh"
+    [ "$(sudo)" = custom-sudo ] || exit 1
+    unset -f sudo
+    alias sudo="custom-sudo"
+    source "$HOME/.shellrc/shellrc.d/99-sudo.sh"
+    alias sudo | command grep -q custom-sudo || exit 1
+    if typeset -f sudo >/dev/null 2>&1; then exit 1; fi
+    source "$HOME/.shellrc/shellrc.d/80-rename-alias.sh"
+    alias rename | command grep -q prename || exit 1
+    alias rename="custom-rename"
+    source "$HOME/.shellrc/shellrc.d/80-rename-alias.sh"
+    alias rename | command grep -q custom-rename
+  '
+  pass "$shell sudo opt-out and command replacement ownership"
+done
+run_logged env WRAPPER_BIN="$test_root/wrapper-bin" bash --noprofile --norc -c '
+  source "$HOME/.shellrc/init"
+  pathprepend "$WRAPPER_BIN"
+  source "$HOME/.shellrc/shellrc.d/80-system-aliases.bash"
+  [ "$(mount "argument with spaces")" = "argument with spaces" ] || exit 1
+  [ "$(mount)" = -t ] || exit 1
+  unset -f mount
+  mount() { printf "%s\n" custom-mount; }
+  source "$HOME/.shellrc/shellrc.d/80-system-aliases.bash"
+  [ "$(mount)" = custom-mount ] || exit 1
+  unset -f mount
+  alias mount="custom-mount"
+  source "$HOME/.shellrc/shellrc.d/80-system-aliases.bash"
+  alias mount | command grep -q custom-mount || exit 1
+  if typeset -f mount >/dev/null 2>&1; then exit 1; fi
+  unalias mount
+  PATH=/nonexistent
+  source "$HOME/.shellrc/shellrc.d/80-system-aliases.bash"
+  if typeset -f mount >/dev/null 2>&1; then exit 1; fi
+'
+pass "bash mount wrapper preserves ownership and requires dependencies"
+
 # Convenience aliases should not overwrite user aliases or functions.
 for shell in bash zsh; do
   command -v "$shell" >/dev/null 2>&1 || continue
