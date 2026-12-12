@@ -6,6 +6,8 @@
 - Identify which tmux bindings actually require shell emacs editing mode today. Keep the default enabled and make it configurable; revisit the requirement after auditing the bindings.
 - Preserve grouped sessions and existing keybindings unless a change is explicitly agreed.
 
+- Automatic tmux attachment can intercept an explicitly launched nested shell outside tmux (e.g. bash from zsh) and open the login shell instead. Confirmed on Hades; LC_SHELLRC_TMUX_ATTACH=0 bypasses it. Consider same-terminal versus new-terminal detection, including exec, sudo/su, SSH and graphical launchers; do not change default attachment until the cases are tested.
+
 ## Installer
 
 - Consider locking concurrent installer invocations and, separately, parallel dependency installation. Both are deferred.

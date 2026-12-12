@@ -5,7 +5,7 @@ fi
 
 # Empty trigger: fzf's fuzzy completion runs on plain Tab (it's registered
 # with complete -F, so readline's own Tab binding stays as it is)
-export FZF_COMPLETION_TRIGGER=''
+export FZF_COMPLETION_TRIGGER="${FZF_COMPLETION_TRIGGER-}"
 
 # fzf 0.48+ prints its own integration. Older versions need the scripts
 # their package ships; the paths are Debian/Ubuntu, Fedora and Arch.
@@ -22,6 +22,6 @@ else
 fi
 unset _fzf_integration _fzf_dir
 
-if declare -F _fzf_dir_completion >/dev/null; then
+if declare -F _fzf_dir_completion >/dev/null && ! complete -p tree >/dev/null 2>&1; then
   complete -F _fzf_dir_completion -o default -o bashdefault tree
 fi

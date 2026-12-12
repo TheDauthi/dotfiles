@@ -6,7 +6,7 @@ fi
 # FZF_TMUX makes fzf's own key bindings open in tmux through the fzf-tmux
 # script. Release binaries don't ship that script (packages usually do), so
 # only ask for it when it exists.
-if command -v fzf-tmux >/dev/null 2>&1; then
+if [ -z "${FZF_TMUX+x}" ] && command -v fzf-tmux >/dev/null 2>&1; then
   export FZF_TMUX=1
 fi
 
@@ -24,11 +24,13 @@ _fzf_popup() {
   fzf $_fzf_popup_opts "$@"
 }
 
-alias ft="_fzf_popup"
+_shellrc_default_alias ft _fzf_popup
 
 # CTRL-T preview: bat if present (Debian's batcat is linked as bat by the
 # installer), then highlight, then plain cat; directories fall through to tree.
-export FZF_CTRL_T_OPTS="--preview '(bat --color=always --style=plain --line-range=:200 {} 2> /dev/null || highlight -O ansi -l {} 2> /dev/null || cat {} || tree -C {}) 2> /dev/null | head -200'"
+if [ -z "${FZF_CTRL_T_OPTS+x}" ]; then
+  export FZF_CTRL_T_OPTS="--preview '(bat --color=always --style=plain --line-range=:200 {} 2> /dev/null || highlight -O ansi -l {} 2> /dev/null || cat {} || tree -C {}) 2> /dev/null | head -200'"
+fi
 
 
 # Modified version where you can press

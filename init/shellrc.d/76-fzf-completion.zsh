@@ -3,6 +3,11 @@ if ! command -v fzf >/dev/null 2>&1; then
   return
 fi
 
+export FZF_COMPLETION_TRIGGER="${FZF_COMPLETION_TRIGGER-}"
+if [ -z "${FZF_CTRL_R_OPTS+x}" ]; then
+  export FZF_CTRL_R_OPTS="--preview 'echo {}' --preview-window down:3:hidden:wrap --bind '?:toggle-preview'"
+fi
+
 # fzf 0.48+ prints its own integration. Older versions need the scripts
 # their package ships; the paths are Debian/Ubuntu, Fedora and Arch.
 _fzf_integration="$(fzf --zsh 2>/dev/null)"
@@ -18,11 +23,8 @@ else
 fi
 unset _fzf_integration _fzf_dir
 
-export FZF_COMPLETION_TRIGGER=''
-export FZF_CTRL_R_OPTS="--preview 'echo {}' --preview-window down:3:hidden:wrap --bind '?:toggle-preview'"
-
 # Only where the completion script defined them
-if (( $+widgets[fzf-completion] )); then
+if (( $+widgets[fzf-completion] )) && [[ -n "${fzf_default_completion:-}" ]]; then
   bindkey '^G' fzf-completion
   bindkey '^I' $fzf_default_completion
 fi
