@@ -33,49 +33,99 @@ if [ -z "${FZF_CTRL_T_OPTS+x}" ]; then
 fi
 
 
-# Modified version where you can press
-#   - CTRL-O to open with `open` command,
-#   - CTRL-E or Enter key to open with the $EDITOR
+# Open a selected file with the desktop's default application.
+_shellrc_open_file() {
+  if is_osx; then
+    open "$1"
+  elif command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$1"
+  elif command -v wslview >/dev/null 2>&1; then
+    wslview "$1"
+  else
+    printf 'fo: no desktop file opener available\n' >&2
+    return 1
+  fi
+}
+
+# Enter/Ctrl-E opens in EDITOR; Ctrl-O uses the desktop opener.
 fo() {
-  local out file key
-  IFS=$'\n' out=($(_fzf_popup --query="$1" --exit-0 --expect=ctrl-o,ctrl-e))
-  key=$(head -1 <<< "$out")
-  file=$(head -2 <<< "$out" | tail -1)
-  if [ -n "$file" ]; then
-    [ "$key" = ctrl-o ] && open "$file" || ${EDITOR:-vim} "$file"
+  local selection key file
+  selection="$(_fzf_popup +m --query="${1:-}" --exit-0 --expect=ctrl-o,ctrl-e)" || return
+  case "$selection" in *$'\n'*) ;; *) return 1 ;; esac
+  key="${selection%%$'\n'*}"
+  file="${selection#*$'\n'}"
+  [ -n "$file" ] || return 1
+  case "$key" in
+    ctrl-o) _shellrc_open_file "$file" ;;
+    *) eval "${EDITOR:-vi} \"\$file\"" ;;
+  esac
+}
+
+# Search with ripgrep (preferred) or ag. Keep the historical Vim line-jump
+# behavior. Parse filename:line:text, including spaces in filenames.
+_shellrc_vag_search() {
+  if command -v rg >/dev/null 2>&1; then
+    rg --color=never --no-heading --with-filename --line-number "$@"
+  elif command -v ag >/dev/null 2>&1; then
+    ag --nocolor --nobreak --noheading --filename --numbers "$@"
+  else
+    printf 'vag: install ripgrep or the_silver_searcher\n' >&2
+    return 127
   fi
 }
 
-# fuzzy grep open via ag
 vag() {
-  local file
-
-  file="$(ag --nobreak --noheading $@ | fzf -0 -1 | awk -F: '{print $1 " +" $2}')"
-
-  if [[ -n $file ]]
-  then
-     vim $file
-  fi
+  [ "$#" -gt 0 ] || { printf 'Usage: vag PATTERN [PATH ...]\n' >&2; return 2; }
+  local selection file remainder line
+  selection="$(_shellrc_vag_search "$@" | _fzf_popup +m -0 -1 \
+    --delimiter=: --preview 'bat --color=always --style=numbers --highlight-line {2} -- {1} 2>/dev/null || cat -- {1}' \
+    --preview-window 'right,60%,+{2}/2')" || return
+  [ -n "$selection" ] || return 1
+  file="${selection%%:*}"
+  remainder="${selection#*:}"
+  line="${remainder%%:*}"
+  case "$line" in ''|*[!0-9]*) printf 'vag: cannot identify matching line\n' >&2; return 1 ;; esac
+  [ -f "$file" ] || { printf 'vag: cannot identify matching file\n' >&2; return 1; }
+  vim "+$line" -- "$file"
 }
 
-# cdf - cd into the directory of the selected file
+# Change into the directory of a selected file.
 cdf() {
-   local file
-   local dir
-   file=$(fzf +m -q "$1") && dir=$(dirname "$file") && cd "$dir"
+  local file directory
+  file="$(_fzf_popup +m --query="${1:-}")" || return
+  [ -n "$file" ] || return 1
+  if [ -d "$file" ]; then
+    cd -- "$file"
+    return
+  fi
+  directory="$(dirname -- "$file")" || return
+  cd -- "$directory"
 }
 
-# fh - repeat history
+# Select a history entry, then let the shell recover its original command.
+# fc -ln preserves quoting and multiline commands instead of parsing text.
 fh() {
-  eval $( ([ -n "$ZSH_NAME" ] && fc -l 1 || history) | fzf +s --tac | sed 's/ *[0-9]* *//')
+  local selection history_number history_command
+  if [ -n "${ZSH_VERSION:-}" ]; then
+    selection="$(fc -l 1 | _fzf_popup +m --no-sort --tac)" || return
+  else
+    selection="$(history | _fzf_popup +m --no-sort --tac)" || return
+  fi
+  history_number="$(printf '%s\n' "$selection" | awk 'NR == 1 {print $1}')" || return
+  case "$history_number" in ''|*[!0-9]*) return 1 ;; esac
+  history_command="$(fc -ln "$history_number" "$history_number")" || return
+  [ -n "$history_command" ] || return 1
+  eval "$history_command"
 }
 
-# fbr - checkout git branch (including remote branches), sorted by most recent commit, limit 30 last branches
+# Select from the 30 most recently committed local branches.
 fbr() {
   local branches branch
-  branches=$(git for-each-ref --count=30 --sort=-committerdate refs/heads/ --format="%(refname:short)") &&
-  branch=$(echo "$branches" | _fzf_popup +m) &&
-  git checkout $(echo "$branch" | sed "s/.* //" | sed "s#remotes/[^/]*/##")
+  branches="$(git for-each-ref --count=30 --sort=-committerdate refs/heads/ --format='%(refname:short)')" || return
+  [ -n "$branches" ] || return 1
+  branch="$(printf '%s\n' "$branches" | _fzf_popup +m)" || return
+  [ -n "$branch" ] || return 1
+  git checkout "$branch"
 }
 
 # Enhance only the shortcuts that shellrc initialized, never caller aliases.
