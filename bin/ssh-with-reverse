@@ -1,54 +1,53 @@
-#!/bin/bash
-# Connects to a remote server, creating a reverse connection 
-# to the server you're connecting from
-REMOTE_PORT=2210
+#!/usr/bin/env bash
+# Open SSH with a loopback-only reverse tunnel to the originating SSH server.
 
-function connect() 
-{
-  echo -e $(port_text)
-  echo -e $(rsync_text)
-  echo -e $(separator)
+usage() {
+  cat <<'HELP'
+Usage: ssh-with-reverse [--remote-port PORT] [--local-port PORT] [--] SSH_ARGUMENTS...
 
-  exec ssh -R "${REMOTE_PORT}:localhost:22" "$@"
+Open an SSH connection with a reverse tunnel to localhost on this machine.
+The remote listener is requested on 127.0.0.1.
+
+Defaults:
+  Remote port: 2210 (SSH_REVERSE_REMOTE_PORT)
+  Local port:  22   (SSH_REVERSE_LOCAL_PORT)
+
+Remaining arguments are passed directly to ssh.
+Requires an SSH server running on the originating machine.
+HELP
 }
 
-# I prefer being able to read what's being generated
-# to conciseness
-# And I find dealing with inline ANSI codes really hard to read
+remote_port="${SSH_REVERSE_REMOTE_PORT:-2210}"
+local_port="${SSH_REVERSE_LOCAL_PORT:-22}"
 
-red='\e[31m'
-green='\e[32m'
-nofmt='\e[0m'
-cyan='\e[36m'
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --help|-h) usage; exit 0 ;;
+    --remote-port|--local-port)
+      [[ $# -ge 2 ]] || { usage >&2; exit 2; }
+      if [[ "$1" == --remote-port ]]; then remote_port="$2"; else local_port="$2"; fi
+      shift 2
+      ;;
+    --) shift; break ;;
+    *) break ;;
+  esac
+done
 
-function separator()
-{
-  SEPERATOR_LINE=$(printf '%*s\n' "${COLUMNS:-$(tput cols)}" '' | tr ' ' -)
-  echo "${cyan}${SEPERATOR_LINE}${nofmt}"
+valid_port() {
+  [[ "$1" =~ ^[0-9]{1,5}$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 ))
 }
 
-function rsync_text() {
-  # The destination
-  local rsync_dest="${USER}@127.0.0.1:[DEST]"
+if ! valid_port "$remote_port" || ! valid_port "$local_port" || [[ $# -eq 0 ]]; then
+  usage >&2
+  exit 2
+fi
 
-  # The 'connect' command for rsync
-  local connect_command="ssh -p ${REMOTE_PORT}"
-  
-  # Change the connect command to an rsync option
-  connect_command="-e '${connect_command}'"
+remote_port=$((10#$remote_port))
+local_port=$((10#$local_port))
+local_username="$(id -un)" || exit 1
 
-  # The actual rsync command
-  local rsync_command="rsync -avc"
+printf 'Reverse SSH port: %s (local port: %s)\n' "$remote_port" "$local_port" >&2
+printf "From the remote host, transfer files back with:\n  rsync -avc -e 'ssh -p %s' SOURCE %s@127.0.0.1:DESTINATION\n" "$remote_port" "$local_username" >&2
 
-  local help_text='RSYNC WITH: '
-  
-  echo "${red}${help_text}${green} ${rsync_command} ${connect_command} [SRC] ${rsync_dest}${nofmt}"
-}
-
-function port_text() 
-{
-  local help_text="REMOTE PORT:"
-  echo "${red}${help_text} ${green}$REMOTE_PORT${nofmt}"
-}
-
-connect "$@"
+# Request loopback binding explicitly. Server GatewayPorts policy can override it.
+exec ssh -o ExitOnForwardFailure=yes -R "127.0.0.1:$remote_port:localhost:$local_port" "$@"
