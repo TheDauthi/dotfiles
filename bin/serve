@@ -1,29 +1,29 @@
 #!/usr/bin/env python3
 """Serve the current directory (or a given one) over HTTP."""
+import argparse
 import functools
 import http.server
 import os
+import socket
 import sys
 
-USAGE = """
-Serve a directory (default: the current one)
-
-Usage: %s [PORT] [DIR]
-If a port isn't specified, use 8080.
-""" % os.path.basename(sys.argv[0])
-
-args = sys.argv[1:]
-
-if args and args[0] in ("-h", "--help"):
-    print(USAGE)
-    sys.exit()
-
-port = 8080
-if args and args[0].isdigit():
-    port = int(args[0])
-    args = args[1:]
-
-directory = args[0] if args else os.getcwd()
+parser = argparse.ArgumentParser(description="Serve a directory over HTTP.")
+parser.add_argument("--bind", "-b", default="", help="Bind address (default: all interfaces)")
+parser.add_argument("--port", "-p", type=int, help="Listening port (default: 8080)")
+parser.add_argument("arguments", nargs="*", metavar="PORT/DIR")
+options = parser.parse_args()
+arguments = options.arguments
+port = options.port
+if arguments and arguments[0].isdigit() and port is None:
+    port = int(arguments.pop(0))
+if len(arguments) > 1:
+    parser.error("expected at most one directory")
+port = 8080 if port is None else port
+if not 0 <= port <= 65535:
+    parser.error("port must be between 0 and 65535")
+directory = arguments[0] if arguments else os.getcwd()
+if not os.path.isdir(directory):
+    parser.error("directory does not exist: " + directory)
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -39,8 +39,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 handler = functools.partial(Handler, directory=directory)
 
-print("http://localhost:%s/" % port)
+class Server(http.server.ThreadingHTTPServer):
+    address_family = socket.AF_INET6 if ":" in options.bind else socket.AF_INET
+
+
 try:
-    http.server.ThreadingHTTPServer(("", port), handler).serve_forever()
+    with Server((options.bind, port), handler) as server:
+        address, actual_port = server.server_address[:2]
+        display_address = f"[{address}]" if ":" in address else address
+        print(f"Serving {os.path.abspath(directory)} on http://{display_address}:{actual_port}/", flush=True)
+        server.serve_forever()
 except KeyboardInterrupt:
-    sys.exit()
+    sys.exit(0)
+except OSError as error:
+    parser.exit(1, f"serve: {error}\n")
