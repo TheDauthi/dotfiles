@@ -386,6 +386,80 @@ if bash bin/shellrc tools unexpected >"$test_root/current.log" 2>&1; then
 fi
 pass "shellrc tools rejects unexpected arguments"
 
+# Docker helpers: use a fake Docker CLI; never contact a real daemon.
+(
+  _shellrc_default_alias() { :; }
+  source init/shellrc.d/70-docker.sh
+  docker() {
+    case "$1:$2" in
+      container:inspect) [ "$3" = container ];;
+      exec:*) printf '%s\n' "$@";;
+      compose:exec) printf '%s\n' "$@";;
+      *) return 1;;
+    esac
+  }
+  result="$(dkex container printf 'argument with spaces' </dev/null)" || exit 1
+  grep -qx 'argument with spaces' <<< "$result" || exit 1
+  grep -qx -- '-i' <<< "$result" || exit 1
+  result="$(dkex service ls </dev/null)" || exit 1
+  grep -qx compose <<< "$result" || exit 1
+  grep -qx -- '-T' <<< "$result" || exit 1
+  result="$(dksh container </dev/null)" || exit 1
+  grep -q 'exec bash' <<< "$result" || exit 1
+  result="$(dcsh service </dev/null)" || exit 1
+  grep -q 'exec sh' <<< "$result" || exit 1
+) || fail "Docker exec routing and argument preservation"
+pass "Docker exec routing, noninteractive TTY and shell fallback"
+
+(
+  _shellrc_default_alias() { :; }
+  source init/shellrc.d/70-docker.sh
+  mkdir -p "$test_root/docker-fixture" "$test_root/docker-exports"
+  printf 'fixture\n' > "$test_root/docker-fixture/file with spaces"
+  tar -cf "$test_root/docker-fixture.tar" -C "$test_root/docker-fixture" .
+  docker() {
+    case "$1:$2" in
+      compose:config) printf '%s\n' worker;;
+      compose:ps) printf '%s\n' abc123 def456;;
+      export:broken) return 7;;
+      export:*) cat "$test_root/docker-fixture.tar";;
+      *) return 1;;
+    esac
+  }
+  cd "$test_root/docker-exports" || exit 1
+  dkfsi abc123 | grep -q 'file with spaces' || exit 1
+  dcfse || exit 1
+  [[ -f 'worker-abc123/file with spaces' && -f 'worker-def456/file with spaces' ]] || exit 1
+  if dkfse abc123 worker-abc123; then exit 1; fi
+  if dkfse broken; then exit 1; fi
+  if dkfsi broken; then exit 1; fi
+  if dkfse abc123 ../outside; then exit 1; fi
+) > "$test_root/current.log" 2>&1 || fail "Docker filesystem exports"
+pass "Docker exports handle replicas, refuse collisions and propagate failures"
+
+(
+  _shellrc_default_alias() { :; }
+  source init/shellrc.d/70-docker.sh
+  docker() {
+    printf '%s\n' "$@" >> "$test_root/docker-volume.log"
+    case "$1:$2" in
+      volume:inspect) [ "$3" = source ];;
+      volume:ls) printf '%s\n' source existing;;
+      volume:create) [ "$3" != failed-create ];;
+      run:*) return 0;;
+      *) return 1;;
+    esac
+  }
+  docker-helper volume clone source destination || exit 1
+  grep -qx 'type=volume,src=source,dst=/from,readonly,volume-nocopy' "$test_root/docker-volume.log" || exit 1
+  grep -qx 'type=volume,src=destination,dst=/to,volume-nocopy' "$test_root/docker-volume.log" || exit 1
+  : > "$test_root/docker-volume.log"
+  if docker-helper volume clone source existing; then exit 1; fi
+  if docker-helper volume clone source failed-create; then exit 1; fi
+  if grep -qx run "$test_root/docker-volume.log"; then exit 1; fi
+) > "$test_root/current.log" 2>&1 || fail "Docker volume clone guards"
+pass "Docker volume clone checks destination, creation and read-only source"
+
 # Optional-tool tests use synthetic executables and no network.
 run_logged bash tests/tools
 pass "optional tool management"
