@@ -329,6 +329,63 @@ grep -q 'Cannot link source to new-link' "$test_root/current.log" || fail "Missi
 [[ ! -e "$test_root/filesystem-failures/new-link" && ! -L "$test_root/filesystem-failures/new-link" ]] || fail "Unexpected link"
 pass "failed symlink creation fails installation"
 
+# Standalone utilities: exercise paths containing spaces and failure handling.
+utility_dir="$test_root/utility fixtures"
+mkdir -p "$utility_dir/one directory" "$utility_dir/two"
+run_logged bash bin/dirsize "$utility_dir"
+grep -Fq "$utility_dir/one directory" "$test_root/current.log" || fail "dirsize missing directory"
+pass "dirsize handles spaces"
+
+run_logged bash bin/eachdir "$utility_dir/one directory" "$utility_dir/two" -- touch 'file with spaces'
+[[ -f "$utility_dir/one directory/file with spaces" && -f "$utility_dir/two/file with spaces" ]] || fail "eachdir lost argument boundaries"
+grep -q 'no output from' "$test_root/current.log" || fail "eachdir missing empty output summary"
+run_logged bash bin/eachdir "$utility_dir/two" -- 'printf "%s\n" hello && printf "%s\n" world'
+grep -qx hello "$test_root/current.log" || fail "eachdir lost shell expression"
+grep -qx world "$test_root/current.log" || fail "eachdir lost shell expression"
+if bash bin/eachdir "$utility_dir/two" -- 'exit 7' >"$test_root/current.log" 2>&1; then
+  fail "eachdir masked failed command"
+fi
+grep -q 'status 7' "$test_root/current.log" || fail "eachdir missing failure diagnostic"
+pass "eachdir preserves argv, shell expressions and failure status"
+
+mkdir -p "$utility_dir/parts"
+printf '%s\n' '#!/bin/sh' 'exit 7' > "$utility_dir/parts/01 fail.sh"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" continued' > "$utility_dir/parts/02 success.sh"
+chmod +x "$utility_dir/parts/"*.sh
+if bash bin/run-parts.sh "$utility_dir/parts" >"$test_root/current.log" 2>&1; then
+  fail "run-parts masked script failure"
+fi
+grep -q 'status 7' "$test_root/current.log" || fail "run-parts missing failure diagnostic"
+grep -qx continued "$test_root/current.log" || fail "run-parts stopped on failure"
+pass "run-parts handles spaces and continues after failures"
+
+mkdir -p "$utility_dir/stubs"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$@"' > "$utility_dir/stubs/ssh"
+chmod +x "$utility_dir/stubs/ssh"
+run_logged env PATH="$utility_dir/stubs:$PATH" bash bin/ssh-with-reverse --remote-port 2220 --local-port 2222 example.invalid
+grep -qx '127.0.0.1:2220:localhost:2222' "$test_root/current.log" || fail "reverse SSH forwarding arguments"
+grep -qx 'ExitOnForwardFailure=yes' "$test_root/current.log" || fail "reverse SSH failure policy"
+if bash bin/ssh-with-reverse --remote-port 65536 example.invalid >"$test_root/current.log" 2>&1; then
+  fail "reverse SSH accepted invalid port"
+fi
+pass "reverse SSH validates ports and builds forwarding arguments offline"
+
+if command -v python3 >/dev/null 2>&1; then
+  run_logged python3 bin/serve --help
+  if python3 bin/serve --port 65536 >"$test_root/current.log" 2>&1; then
+    fail "serve accepted invalid port"
+  fi
+  if python3 bin/serve "$utility_dir/nonexistent" >"$test_root/current.log" 2>&1; then
+    fail "serve accepted missing directory"
+  fi
+  pass "serve validates arguments"
+fi
+
+if bash bin/shellrc tools unexpected >"$test_root/current.log" 2>&1; then
+  fail "shellrc tools accepted unknown argument"
+fi
+pass "shellrc tools rejects unexpected arguments"
+
 # Optional-tool tests use synthetic executables and no network.
 run_logged bash tests/tools
 pass "optional tool management"
