@@ -30,6 +30,9 @@ tmpit() (
     fi
     mv -- "$source_path" "$destination/" || failed=1
   done
-  printf 'Recovery directory: %s\n' "$destination"
+  # Remove empty recovery directories, but never delete recovered contents.
+  if ! rmdir -- "$destination" 2>/dev/null; then
+    printf 'Recovery directory: %s\n' "$destination"
+  fi
   exit "$failed"
 )
