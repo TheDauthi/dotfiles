@@ -11,7 +11,7 @@ install_tmux_plugins() {
     return
   fi
 
-  if ! "$SHELLRC_PATH/bin/tmux-version-at-least" 3 1; then
+  if ! "$SHELLRC_PATH/dotfiles/libexec/tmux-version-at-least" 3 1; then
     info "$(tmux -V): using the reduced config (3.1+ extras are off)"
   fi
 

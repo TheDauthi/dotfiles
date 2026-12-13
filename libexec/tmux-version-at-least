@@ -2,11 +2,17 @@
 # Compare tmux major/minor versions as integers, ignoring release suffixes.
 # Usage: tmux-version-at-least MAJOR MINOR [VERSION]
 # VERSION may be supplied by the caller (e.g. the running server's version).
-[ "$#" -ge 2 ] || exit 2
+[ "$#" -ge 2 ] && [ "$#" -le 3 ] || exit 2
 required_major=$1
 required_minor=$2
-version=${3:-$(tmux -V)}
+case "$required_major" in ''|*[!0-9]*) exit 2 ;; esac
+case "$required_minor" in ''|*[!0-9]*) exit 2 ;; esac
+version=${3-}
+if [ "$#" -eq 2 ]; then
+  version="$(tmux -V)" || exit 2
+fi
 version=${version#tmux }
+case "$version" in *.*) ;; *) exit 2 ;; esac
 major=${version%%.*}
 minor=${version#*.}
 minor=${minor%%[!0-9]*}

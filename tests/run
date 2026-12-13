@@ -242,10 +242,10 @@ pass "unsupported SSH split never creates a local pane"
 
 # Compare version components, not decimal numbers.
 for version in 3.3 3.5a 3.10 3.11 4.0; do
-  bash bin/tmux-version-at-least 3 3 "$version" || fail "Rejected tmux $version"
+  bash libexec/tmux-version-at-least 3 3 "$version" || fail "Rejected tmux $version"
 done
 for version in 2.7 3.0 3.2; do
-  if bash bin/tmux-version-at-least 3 3 "$version"; then
+  if bash libexec/tmux-version-at-least 3 3 "$version"; then
     fail "Accepted old tmux $version"
   fi
 done
