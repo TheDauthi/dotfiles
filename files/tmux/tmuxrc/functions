@@ -111,7 +111,7 @@ _show_bindings() {
   tmux split-window 'for table in root prefix copy-mode; do printf "\\n=== %s ===\\n" "$table"; tmux list-keys -T "$table"; done | less -S'
 }
 
-# Experimental, deliberately unbound. Bash handles NUL-separated argv.
+# SSH-aware split compatibility entry point. Bash handles NUL-separated argv.
 _split_window() {
   bash "$HOME/.tmuxrc/ssh-split" "$@"
 }

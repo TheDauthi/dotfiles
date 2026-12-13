@@ -2,6 +2,8 @@
 
 ## Tmux and clipboard
 
+- SSH-aware splitting: dedicated Prefix+S binding; never change ordinary split behavior. Basic connection duplication confirmed on Hades. Before broadening supported options, audit effective SSH configuration (remote commands, forwarding, Match exec) and original process working directory for relative paths. Linux foreground detection only for now.
+
 - Revisit PathPicker initial cursor position: on Hades, Prefix+Ctrl-F opens at the top instead of the historical bottom. Neither restoring piped input nor `fpp --execute-keys END` fixed it. Check installed version, key execution behavior, and tmux-fpp plugin overlap. Ctrl-F9 printscreen is confirmed working after restoring EDITOR precedence.
 
 - Retain Alt-C copy mode and tmux-pain-control pending further binding review. Consider whether Alt-PageUp is redundant. Preserve pain-control's divider-oriented split conventions and custom pane maximization; review Prefix+l collision later.

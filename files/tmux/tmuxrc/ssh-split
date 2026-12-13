@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Experimental: split an interactive SSH pane on Linux, otherwise split locally.
+# Explicitly duplicate an interactive SSH pane on Linux; otherwise refuse.
 # Usage: ssh-split PANE_ID [-h|-v]
 # Never replay explicit remote commands, forwarding, or unknown options.
 
@@ -47,6 +47,11 @@ foreground_ssh_pid() {
   printf '%s\n' "$found"
 }
 
+ssh_split_refuse() {
+  tmux display-message "SSH split: $1"
+  return 0
+}
+
 ssh_split() {
   local pane_id="$1" orientation="${2:--h}" tty process_id executable argument
   local -a arguments=()
@@ -55,19 +60,19 @@ ssh_split() {
   local -a split_command=(tmux split-window "$orientation" -t "$pane_id" -c '#{pane_current_path}')
 
   if [[ "$(uname -s)" != Linux ]]; then
-    "${split_command[@]}"
-    return $?
+    ssh_split_refuse "foreground process detection is only supported on Linux"
+    return 0
   fi
 
   tty="$(tmux display-message -p -t "$pane_id" '#{pane_tty}')" || return 1
   if ! process_id="$(foreground_ssh_pid "$tty")"; then
-    "${split_command[@]}"
-    return $?
+    ssh_split_refuse "no foreground SSH connection detected"
+    return 0
   fi
   executable="$(readlink "/proc/$process_id/exe" 2>/dev/null)" || executable=
   if [[ "${executable##*/}" != ssh || ! -r "/proc/$process_id/cmdline" ]]; then
-    "${split_command[@]}"
-    return $?
+    ssh_split_refuse "cannot read original SSH arguments"
+    return 0
   fi
 
   # Bash arrays retain spaces and other literal characters in original argv.
@@ -78,8 +83,8 @@ ssh_split() {
   if [[ ${#arguments[@]} -lt 2 ]] ||
       ! ssh_interactive_arguments "${arguments[@]:1}" ||
       [[ "$(foreground_ssh_pid "$tty")" != "$process_id" ]]; then
-    "${split_command[@]}"
-    return $?
+    ssh_split_refuse "unsupported SSH arguments or foreground process changed"
+    return 0
   fi
 
   # Direct argv execution by tmux; never reconstruct or eval a shell command.

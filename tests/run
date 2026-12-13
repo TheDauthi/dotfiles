@@ -220,6 +220,26 @@ pass "explicit tmux installation includes plugin setup"
 ) || fail "SSH interactive argument validation"
 pass "SSH split accepts only supported interactive arguments"
 
+# A dedicated SSH split must never silently create a local pane.
+(
+  source files/tmux/tmuxrc/ssh-split
+  uname() { printf '%s\n' Linux; }
+  foreground_ssh_pid() { return 1; }
+  tmux() {
+    case "$1" in
+      display-message)
+        if [[ "$2" == -p ]]; then printf '%s\n' /dev/pts/123; fi
+        ;;
+      *) printf 'Unexpected tmux operation: %s\n' "$*" >&2; exit 1 ;;
+    esac
+  }
+  ssh_split %1 -h || exit 1
+  uname() { printf '%s\n' Darwin; }
+  ssh_split %1 -h
+) || fail "SSH split refusal"
+pass "unsupported SSH split never creates a local pane"
+
+
 # Compare version components, not decimal numbers.
 for version in 3.3 3.5a 3.10 3.11 4.0; do
   bash bin/tmux-version-at-least 3 3 "$version" || fail "Rejected tmux $version"
