@@ -56,7 +56,7 @@ _shellrc_outstanding() {
   local outstanding=1
 
   local changes
-  changes="$(git -C "${DOTFILES}" status --porcelain)"
+  changes="$(git -C "${DOTFILES}" status --porcelain)" || fail "Cannot inspect dotfiles checkout"
   if [[ -n "${changes}" ]]; then
     info "The dotfiles checkout has uncommitted changes:"
     echo "${changes}" | sed 's/^/      /'
@@ -85,7 +85,7 @@ _shellrc_confirm() {
 }
 
 _shellrc_cmd_update() {
-  if [[ ! -d "${DOTFILES}/.git" ]]; then
+  if [[ ! -e "${DOTFILES}/.git" ]]; then
     # Installed from a tarball: nothing to pull, but tools can still update
     info "${DOTFILES} isn't a git checkout; skipping the pull"
   elif _shellrc_outstanding && ! _shellrc_confirm "Pull anyway?"; then
@@ -103,6 +103,7 @@ _shellrc_cmd_packages() {
 }
 
 _shellrc_cmd_tools() {
+  [[ $# -eq 0 ]] || fail "Usage: shellrc tools"
   # shellcheck source=../.installer/lib/tools.lib.sh
   source "${DOTFILES}/.installer/lib/tools.lib.sh"
   process_tools install
