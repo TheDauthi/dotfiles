@@ -4,7 +4,7 @@ if [[ "$1" == "-h" || "$1" == "--help" ]]; then cat <<HELP
 Get PIDs
 http://benalman.com/
 Usage: $(basename "$0") [processname [processname ...]]
-Get the PIDs of all matching processes for all specified processnames.
+Get PIDs matching any supplied extended regular expression against full command lines.
 If no arguments are passed, list processes by PID, TTY, USER, COMMAND.
 Copyright (c) 2012 "Cowboy" Ben Alman
 Licensed under the MIT license.
@@ -12,14 +12,21 @@ http://benalman.com/about/license/
 HELP
 exit; fi
 
-if [ ! "$1" ]; then
+if [[ $# -eq 0 ]]; then
   ps axo pid,tty,user,command
   exit
 fi
 
 # Join the names into one ERE alternation.
-pattern="$(IFS='|'; echo "$*")"
+pattern="$(IFS='|'; printf '%s' "$*")"
 
 # pgrep skips itself, but this script's own command line contains the
 # pattern too, so drop our PID before joining the rest onto one line.
-pgrep -f -- "$pattern" | grep -vx "$$" | paste -sd ' '
+matches="$(pgrep -f -- "$pattern")" || exit $?
+matching_pids=()
+while IFS= read -r process_id; do
+  [[ -n "$process_id" && "$process_id" != "$" ]] || continue
+  matching_pids+=("$process_id")
+done <<< "$matches"
+[[ ${#matching_pids[@]} -gt 0 ]] || exit 1
+(IFS=" "; printf '%s\n' "${matching_pids[*]}")

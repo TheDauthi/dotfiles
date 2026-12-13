@@ -1,2 +1,21 @@
-#!/usr/bin/env sh
-(du -h --max-depth=1; du -sh) | uniq | perl -e 'sub h{%h=(K=>10,M=>20,G=>30,T=>40);($n,$u)=shift=~/([0-9.]+)(\D)/;return $n*2**$h{$u}}print reverse sort{h($b)<=>h($a)}<>;'
+#!/usr/bin/env bash
+# Show allocated disk usage for a directory and its immediate children.
+case "${1:-}" in
+  -h|--help) printf 'Usage: dirsize [DIRECTORY ...]\n'; exit 0 ;;
+esac
+[[ $# -gt 0 ]] || set -- .
+set -o pipefail
+# Sort exact KiB counts before formatting, rather than sorting rounded sizes.
+# GNU and BSD du both support -k and -d.
+LC_ALL=C du -k -d 1 -- "$@" | LC_ALL=C sort -nr | awk '
+{
+  separator = index($0, "\t")
+  if (!separator) { print; next }
+  size = substr($0, 1, separator - 1) + 0
+  path = substr($0, separator + 1)
+  split("K M G T P E", units, " ")
+  unit = 1
+  while (size >= 1024 && unit < 6) { size /= 1024; unit++ }
+  if (unit == 1) printf "%.0f%s\t%s\n", size, units[unit], path
+  else printf "%.1f%s\t%s\n", size, units[unit], path
+}'
