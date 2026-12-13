@@ -1,51 +1,53 @@
-####
-# Creates a backup file 
-function buf()
-{
-  if [[ "$1" == "-h" || "$1" == "--help" ]]; then cat <<HELP
-buf
-Usage: buf [<from>] [<to>]
-
-Creates a timestamped backup of <from> into <to>, with "." being the default.
-
-If there is an active sudo ticket, read files with sudo rights.
-HELP
-return; fi
-  local backup="$1"
-  local outpath="$2"
-
-  if [ -z "$backup" ]; then
-    backup="."
+# Create a private timestamped archive; use cached sudo only for reading.
+buf() (
+  case "${1:-}" in
+    -h|--help) printf 'Usage: buf [SOURCE] [OUTPUT_DIRECTORY]\n'; exit 0 ;;
+  esac
+  [ "$#" -le 2 ] || exit 2
+  local source_path output_directory source_parent source_name timestamp archive staging
+  source_path="$(realpath -- "${1:-.}")" || exit 1
+  [ -e "$source_path" ] || exit 1
+  output_directory="$(cd -- "${2:-.}" && pwd -P)" || exit 1
+  source_parent="${source_path%/*}"
+  source_parent="${source_parent:-/}"
+  source_name="${source_path##*/}"
+  if [ "$source_path" = / ]; then
+    printf 'buf: refusing to archive the entire filesystem\n' >&2
+    exit 1
   fi
-
-  # We need the absolute location to make a good filename
-  local abs_backup="$(realpath -- "$backup")"
-  if [ -z "$outpath" ]; then
-    outpath="."
-  fi
-
-  local base_filename="$(basename $abs_backup)"
-
-  local filetime=$(date +%Y%m%d_%H%M%S)
-  
-  local filename="${base_filename}_${filetime}.tgz"
-
-  local abs_parent_path="$(dirname ${abs_backup})"
-  local output_filename="${outpath}/${filename}"
-
-  sudo -nv >/dev/null 2>&1
-
-  if [ "$?" = "0" ]; then
-    local current_user=$(id -nu)
-    local current_group=$(id -ng)
-    # The tar may take a long, long time, so sudo the entire command
-    sudo sh <<BACKUP
-      tar -czf "${output_filename}" -C "${abs_parent_path}" --exclude "**/${filename}" \
-        --ignore-failed-read "${base_filename}"
-      chown "$current_user:$current_group" "${output_filename}"
-BACKUP
+  timestamp="$(date +%Y%m%d_%H%M%S)" || exit 1
+  umask 077
+  staging="$(mktemp "$output_directory/.${source_name}_${timestamp}.XXXXXXXX")" || exit 1
+  trap 'rm -f -- "$staging"' EXIT
+  trap 'exit 1' HUP INT TERM
+  # Exclude the staging file if the output directory is inside the source.
+  local relative_staging="${staging#"$source_parent"/}"
+  if [ "$source_parent" = / ]; then relative_staging="${staging#/}"; fi
+  # tar's exclude syntax is a glob; escape literal glob characters.
+  relative_staging="$(printf '%s' "$relative_staging" | sed 's/[][\\*?]/\\&/g')" || exit 1
+  if command -v sudo >/dev/null 2>&1 && sudo -nv >/dev/null 2>&1; then
+    sudo -n tar --exclude="$relative_staging" -czf - -C "$source_parent" -- "$source_name" > "$staging" || exit 1
   else
-    tar -czf "${output_filename}" -C "${abs_parent_path}" --exclude "**/${filename}" \
-      --ignore-failed-read "${base_filename}"
+    tar --exclude="$relative_staging" -czf - -C "$source_parent" -- "$source_name" > "$staging" || exit 1
   fi
-}
+  # Publish via a hard link: never replace an existing archive.
+  local suffix=0
+  archive="$output_directory/${source_name}_${timestamp}.tgz"
+  while :; do
+    if [ ! -e "$archive" ] && [ ! -L "$archive" ]; then
+      # GNU ln -T prevents treating a directory as the destination.
+      if ln -T -- "$staging" "$archive" 2>/dev/null; then break; fi
+      if [ "$(uname -s)" = Darwin ] || [ "$(uname -s)" = FreeBSD ]; then
+        if ln -h -- "$staging" "$archive" 2>/dev/null; then break; fi
+      fi
+    fi
+    if [ ! -e "$archive" ] && [ ! -L "$archive" ]; then
+      printf 'buf: cannot publish archive %s\n' "$archive" >&2
+      exit 1
+    fi
+    [ ! -d "$archive" ] || exit 1
+    suffix=$((suffix + 1))
+    archive="$output_directory/${source_name}_${timestamp}_${suffix}.tgz"
+  done
+  printf '%s\n' "$archive"
+)
