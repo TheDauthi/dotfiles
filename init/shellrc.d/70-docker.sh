@@ -16,75 +16,147 @@ dkc() {
   esac
 }
 
-# Docker exec needs -i to keep stdin open. Allocate a TTY only when usable.
-# Compose allocates a TTY by default; disable it in noninteractive sessions.
-_shellrc_docker_exec() {
-  local backend="$1"
-  shift
+# Select a candidate by its first tab-delimited field. Never guess among
+# multiple targets, or silently enter an unrelated project on cancellation.
+_shellrc_docker_select() {
+  local candidates="$1" selected
+  [ -n "$candidates" ] || { printf 'No matching running containers or services\n' >&2; return 1; }
+  case "$candidates" in
+    *$'\n'*) ;;
+    *) printf '%s\n' "${candidates%%$'\t'*}"; return 0 ;;
+  esac
+  if ! [ -t 2 ]; then
+    printf 'Multiple targets; specify one explicitly:\n%s\n' "$candidates" >&2
+    return 1
+  fi
+  if command -v fzf >/dev/null 2>&1; then
+    selected="$(printf '%s\n' "$candidates" | fzf +m)" || return 1
+  else
+    local -a choices
+    local candidate
+    choices=()
+    while IFS= read -r candidate; do choices+=("$candidate"); done <<< "$candidates"
+    select selected in "${choices[@]}"; do
+      [ -n "$selected" ] && break
+    done </dev/tty >&2
+  fi
+  [ -n "$selected" ] || return 1
+  printf '%s\n' "${selected%%$'\t'*}"
+}
+
+# Print backend<TAB>target. Explicit container IDs take precedence over
+# Compose services, then image matches. No implicit start of containers.
+_shellrc_docker_resolve() {
+  local requested_backend="$1" target="$2" candidates selected services
+  if [ "$requested_backend" = auto ] && [ -n "$target" ] &&
+      docker container inspect "$target" >/dev/null 2>&1; then
+    printf 'docker\t%s\n' "$target"
+    return 0
+  fi
+  if [ -n "$target" ]; then
+    if [ "$requested_backend" = compose ]; then
+      printf 'compose\t%s\n' "$target"
+      return 0
+    fi
+    if services="$(docker compose config --services 2>/dev/null)" &&
+        printf '%s\n' "$services" | grep -Fxq -- "$target"; then
+      printf 'compose\t%s\n' "$target"
+      return 0
+    fi
+    candidates="$(docker ps --filter "ancestor=$target" --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}')" || return
+  else
+    if services="$(docker compose ps --services --status running 2>/dev/null)"; then
+      if [ -n "$services" ] || [ "$requested_backend" = compose ]; then
+        selected="$(_shellrc_docker_select "$services")" || return
+        printf 'compose\t%s\n' "$selected"
+        return 0
+      fi
+    elif [ "$requested_backend" = compose ]; then
+      printf 'No accessible Compose project\n' >&2
+      return 1
+    fi
+    candidates="$(docker ps --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}')" || return
+  fi
+  selected="$(_shellrc_docker_select "$candidates")" || return
+  printf 'docker\t%s\n' "$selected"
+}
+
+# Parse only recognized exec options before the target, preserving argv.
+# Both sh and ex default to an interactive shell when no command is given.
+_shellrc_docker_execute() {
+  local requested_backend="$1" invocation="$2" target= resolution backend
+  local explicit_tty=0 explicit_stdin=0 detached=0 compose_option=0
+  local -a options=() defaults=()
+  shift 2
+  case "${1:-}" in
+    -h|--help)
+      printf 'Usage: %s [EXEC_OPTIONS] [TARGET [COMMAND [ARGUMENT ...]]]\n' "$invocation"
+      return 0 ;;
+  esac
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --) shift; break ;;
+      -u|--user|-w|--workdir|-e|--env|--env-file|--index|-i|--interactive|-t|--tty|-T|--no-TTY|-d|--detach|--detach-keys|--privileged)
+        case "$1" in
+          -i|--interactive) explicit_stdin=1 ;;
+          -t|--tty) explicit_tty=1 ;;
+          -T|--no-TTY) explicit_tty=1; compose_option=1 ;;
+          -d|--detach) detached=1 ;;
+        esac
+        case "$1" in
+          -u|--user|-w|--workdir|-e|--env|--env-file|--index|--detach-keys)
+            [ "$#" -ge 2 ] || { printf '%s requires a value\n' "$1" >&2; return 2; }
+            [ "$1" != --index ] || compose_option=1
+            options+=("$1" "$2"); shift 2; continue ;;
+        esac
+        options+=("$1"); shift ;;
+      -it|-ti) explicit_stdin=1; explicit_tty=1; options+=("$1"); shift ;;
+      --user=*|--workdir=*|--env=*|--env-file=*|--detach-keys=*|--privileged=*)
+        options+=("$1"); shift ;;
+      --index=*) compose_option=1; options+=("$1"); shift ;;
+      --tty=*|--no-TTY=*) explicit_tty=1; options+=("$1"); shift ;;
+      --interactive=*) explicit_stdin=1; options+=("$1"); shift ;;
+      --detach=*) [ "$1" = --detach=false ] || detached=1; options+=("$1"); shift ;;
+      -u?*|-w?*|-e?*) options+=("$1"); shift ;;
+      -*) printf 'Unsupported exec option: %s\n' "$1" >&2; return 2 ;;
+      *) break ;;
+    esac
+  done
+  if [ "$#" -gt 0 ]; then target="$1"; shift; fi
+  resolution="$(_shellrc_docker_resolve "$requested_backend" "$target")" || return
+  backend="${resolution%%$'\t'*}"
+  target="${resolution#*$'\t'}"
+  if [ "$#" -eq 0 ]; then
+    if [ "$detached" -eq 1 ]; then
+      printf 'Detached execution requires an explicit command\n' >&2; return 2
+    fi
+    set -- sh -c 'if command -v bash >/dev/null 2>&1; then exec bash; fi; exec sh'
+  fi
   case "$backend" in
     docker)
-      if [ -t 0 ] && [ -t 1 ]; then
-        docker exec -it "$@"
-      else
-        docker exec -i "$@"
+      if [ "$compose_option" -eq 1 ]; then printf 'Compose-only option used with a container\n' >&2; return 2; fi
+      if [ "$detached" -eq 0 ]; then
+        [ "$explicit_stdin" -eq 1 ] || defaults+=(-i)
+        if [ "$explicit_tty" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then defaults+=(-t); fi
       fi
+      docker exec "${defaults[@]}" "${options[@]}" "$target" "$@"
       ;;
     compose)
-      if [ -t 0 ] && [ -t 1 ]; then
-        docker compose exec "$@"
-      else
-        docker compose exec -T "$@"
-      fi
+      if [ "$detached" -eq 0 ] && [ "$explicit_tty" -eq 0 ] &&
+          { ! [ -t 0 ] || ! [ -t 1 ]; }; then defaults+=(-T); fi
+      docker compose exec "${defaults[@]}" "${options[@]}" "$target" "$@"
       ;;
   esac
 }
 
-_shellrc_docker_target_backend() {
-  if docker container inspect "$1" >/dev/null 2>&1; then
-    printf 'docker\n'
-  else
-    printf 'compose\n'
-  fi
-}
-
-# Select the shell inside the container. Never retry a shell after it exits.
-_shellrc_docker_shell() {
-  local backend="$1"
-  shift
-  _shellrc_docker_exec "$backend" "$@" sh -c '
-    if command -v bash >/dev/null 2>&1; then exec bash; fi
-    exec sh
-  '
-}
-
-dksh() {
-  case "${1:-}" in -h|--help|'') printf 'Usage: dksh CONTAINER_OR_SERVICE\n'; return 0 ;; esac
-  [ "$#" -eq 1 ] || return 2
-  local backend
-  backend="$(_shellrc_docker_target_backend "$1")" || return
-  _shellrc_docker_shell "$backend" "$1"
-}
-
-dkex() {
-  case "${1:-}" in -h|--help|'') printf 'Usage: dkex CONTAINER_OR_SERVICE COMMAND [ARGUMENT ...]\n'; return 0 ;; esac
-  [ "$#" -ge 2 ] || return 2
-  local backend
-  backend="$(_shellrc_docker_target_backend "$1")" || return
-  _shellrc_docker_exec "$backend" "$@"
-}
-
-dcsh() {
-  case "${1:-}" in -h|--help|'') printf 'Usage: dcsh [EXEC_OPTIONS] SERVICE\n'; return 0 ;; esac
-  _shellrc_docker_shell compose "$@"
-}
-
-dcex() {
-  case "${1:-}" in -h|--help|'') printf 'Usage: dcex [EXEC_OPTIONS] SERVICE COMMAND [ARGUMENT ...]\n'; return 0 ;; esac
-  _shellrc_docker_exec compose "$@"
-}
+dksh() { _shellrc_docker_execute auto dksh "$@"; }
+dkex() { _shellrc_docker_execute auto dkex "$@"; }
+dcsh() { _shellrc_docker_execute compose dcsh "$@"; }
+dcex() { _shellrc_docker_execute compose dcex "$@"; }
 
 _shellrc_default_alias dkl 'docker ps -lq'
 _shellrc_default_alias dcu 'docker compose up'
+_shellrc_default_alias dcd 'docker compose down'
 
 # Filesystem exports exclude mounted volume contents (Docker export semantics).
 _shellrc_docker_last_container() {

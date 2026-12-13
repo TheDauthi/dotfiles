@@ -395,6 +395,9 @@ pass "shellrc tools rejects unexpected arguments"
       container:inspect) [ "$3" = container ];;
       exec:*) printf '%s\n' "$@";;
       compose:exec) printf '%s\n' "$@";;
+      compose:config) printf '%s\n' service;;
+      compose:ps) printf '%s\n' service;;
+      ps:*) printf 'abc123\timage-container\n';;
       *) return 1;;
     esac
   }
@@ -408,6 +411,15 @@ pass "shellrc tools rejects unexpected arguments"
   grep -q 'exec bash' <<< "$result" || exit 1
   result="$(dcsh service </dev/null)" || exit 1
   grep -q 'exec sh' <<< "$result" || exit 1
+  result="$(dksh -u root container ash </dev/null)" || exit 1
+  grep -qx root <<< "$result" || exit 1
+  grep -qx ash <<< "$result" || exit 1
+  result="$(dkex </dev/null)" || exit 1
+  grep -qx service <<< "$result" || exit 1
+  result="$(dksh image/name </dev/null)" || exit 1
+  grep -qx abc123 <<< "$result" || exit 1
+  result="$(dkex --interactive=false container env </dev/null)" || exit 1
+  if grep -qx -- '-i' <<< "$result"; then exit 1; fi
 ) || fail "Docker exec routing and argument preservation"
 pass "Docker exec routing, noninteractive TTY and shell fallback"
 
