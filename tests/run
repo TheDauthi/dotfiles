@@ -386,7 +386,7 @@ if bash bin/shellrc tools unexpected >"$test_root/current.log" 2>&1; then
 fi
 pass "shellrc tools rejects unexpected arguments"
 
-# Standalone myip: exercise direct lookup and optional DNS with fake clients.
+# Standalone myip: exercise literal HTTP lookup with fake clients.
 (
   mkdir -p "$test_root/myip-tools"
   cat > "$test_root/myip-tools/curl" <<'MOCK'
@@ -398,7 +398,6 @@ case "$*" in
   *http://192.0.2.4/*) printf '\n192.0.2.4 0.001 200\n'; exit 0 ;;
   *http://192.0.2.2/*) printf '203.0.113.9\n192.0.2.2 0.012 200\n'; exit 0 ;;
   *'http://[2001:db8::1]/'*) printf '2001:db8::9\n2001:db8::1 0.023 200\n'; exit 0 ;;
-  *http://example.test/*) printf '203.0.113.10\n192.0.2.3 0.045 200\n'; exit 0 ;;
 esac
 exit 7
 MOCK
@@ -424,11 +423,9 @@ MOCK
   if PATH="$test_root/myip-tools" /bin/sh bin/myip >/dev/null 2>&1; then exit 1; fi
   export MYIP_SOURCE='192.0.2.1 example.test'
   if PATH="$test_root/myip-tools" /bin/sh bin/myip >/dev/null 2>&1; then exit 1; fi
-  result="$(PATH="$test_root/myip-tools" /bin/sh bin/myip --dns-fallback)" || exit 1
-  [[ "$result" = 203.0.113.10 ]] || exit 1
   if PATH="$test_root/myip-tools" /bin/sh bin/myip --timeout 0 >/dev/null 2>&1; then exit 1; fi
 ) || fail "Standalone myip lookup and diagnostics"
-pass "myip direct fallback, IPv6, verbosity and explicit DNS fallback"
+pass "myip direct fallback, IPv6, verbosity and failure handling"
 
 # Test DNS-only recovery in a restricted PATH, without curl or wget.
 (

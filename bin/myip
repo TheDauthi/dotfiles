@@ -3,8 +3,8 @@
 # Discover the address a remote service sees, even when local DNS, TLS,
 # or proxy configuration is broken. No shellrc installation is needed.
 #
-# Lookup order: curl, wget, dig, nslookup. Only after literal endpoints
-# fail may an explicitly requested hostname fallback use system DNS.
+# Lookup order: curl, wget, dig, nslookup. All discovery requests use
+# literal IP addresses; only optional IPInfo enrichment uses system DNS.
 #
 # Functions that need temporary variables run in subshells. Command-line
 # settings and detected client capabilities are shared, but lookup data
@@ -120,7 +120,6 @@ fetch_wget() (
   family="$1"
   endpoint="$2"
   hostname="$3"
-  lookup_mode="$4"
   url="$(http_url "$endpoint")"
 
   # Do not let an HTTP redirect silently introduce hostname resolution.
@@ -130,9 +129,6 @@ fetch_wget() (
 
   if [ "$wget_family_supported" = 1 ]; then
     set -- "$@" "-$family"
-  elif [ "$lookup_mode" = hostname ]; then
-    # A literal address already determines its family. A hostname doesn't.
-    return 1
   fi
 
   if [ -n "$wget_no_config" ]; then
@@ -150,11 +146,8 @@ fetch_wget() (
 $response
 EOF
 
-  # wget does not report the remote IP or request duration in this mode.
-  remote_endpoint="$endpoint"
-  [ "$lookup_mode" != hostname ] || remote_endpoint=-
-
-  printf '%s %s -\n' "${address:--}" "$remote_endpoint"
+  # wget does not report request duration; the literal endpoint is known.
+  printf '%s %s -\n' "${address:--}" "$endpoint"
 )
 
 dns_record_type() {
@@ -249,12 +242,11 @@ query_endpoint() (
   family="$2"
   endpoint="$3"
   hostname="$4"
-  lookup_mode="$5"
 
   debug_message "[IPv$family] Trying $endpoint ($hostname; $transport)"
 
   # Transport names come exclusively from detect_transports, not user input.
-  if ! result="$("fetch_$transport" "$family" "$endpoint" "$hostname" "$lookup_mode")"; then
+  if ! result="$("fetch_$transport" "$family" "$endpoint" "$hostname")"; then
     debug_message "[IPv$family] $transport failed for $endpoint"
     return 1
   fi
@@ -290,40 +282,11 @@ lookup_literal_endpoints() (
     [ "${protocol:-http}" = "$wanted_protocol" ] || continue
     looks_like_address "$family" "$endpoint" || continue
 
-    query_endpoint "$transport" "$family" "$endpoint" "$hostname" direct &&
+    query_endpoint "$transport" "$family" "$endpoint" "$hostname" &&
       return 0
   done <<EOF
 $source_list
 EOF
-
-  return 1
-)
-
-http_source_hostnames() {
-  awk '
-    NF < 2 || NF > 3 || $1 ~ /^#/ { next }
-    NF == 3 && $3 != "http" { next }
-    !seen[$2]++ { print $2 }
-  '
-}
-
-lookup_hostnames() (
-  family="$1"
-  source_list="$2"
-  hostnames="$(printf '%s\n' "$source_list" | http_source_hostnames)"
-
-  for transport in $available_transports; do
-    [ "$(transport_protocol "$transport")" = http ] || continue
-
-    while read -r hostname; do
-      [ -n "$hostname" ] || continue
-
-      query_endpoint "$transport" "$family" "$hostname" "$hostname" hostname &&
-        return 0
-    done <<EOF
-$hostnames
-EOF
-  done
 
   return 1
 )
@@ -338,9 +301,7 @@ lookup_address() (
     lookup_literal_endpoints "$transport" "$family" "$source_list" && return 0
   done
 
-  # System DNS is used only as an explicitly requested last resort.
-  [ "$dns_fallback" = 1 ] || return 1
-  lookup_hostnames "$family" "$source_list"
+  return 1
 )
 
 # --- Routing and connection diagnostics --------------------------------
@@ -607,7 +568,7 @@ print_environment_details() {
 
 print_usage() {
   cat <<'HELP'
-Usage: myip [-4] [-6] [-v|-vv] [--debug] [--timeout SECONDS] [--dns-fallback]
+Usage: myip [-4] [-6] [-v|-vv] [--debug] [--timeout SECONDS]
 
 Print the public IPv4 address without relying on system DNS, TLS or proxies.
   -4, -6         Select address families
@@ -615,7 +576,6 @@ Print the public IPv4 address without relying on system DNS, TLS or proxies.
   -vv            Also show lookup, DNS and optional IPInfo details
   --debug        Trace endpoint attempts to stderr
   --timeout N    Per-attempt timeout in seconds (default 1)
-  --dns-fallback Permit hostname lookup only after literal IPs fail
 
 MYIP_SOURCE overrides the default sources: IP HOST [http|dns] per line.
 Direct DNS queries use literal resolver addresses, without system DNS.
@@ -629,7 +589,6 @@ parse_options() {
   ipv4=0
   ipv6=0
   debug_enabled=0
-  dns_fallback=0
   timeout=1
 
   while [ "$#" -gt 0 ]; do
@@ -639,7 +598,6 @@ parse_options() {
       -v) verbosity=$((verbosity + 1)) ;;
       -vv) verbosity=2 ;;
       --debug) debug_enabled=1 ;;
-      --dns-fallback) dns_fallback=1 ;;
       --timeout)
         shift
         if ! valid_timeout "${1:-}"; then
