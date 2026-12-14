@@ -428,6 +428,7 @@ pass "Docker exec routing, noninteractive TTY and shell fallback"
   source init/shellrc.d/70-docker.sh
   mkdir -p "$test_root/docker-fixture" "$test_root/docker-exports"
   printf 'fixture\n' > "$test_root/docker-fixture/file with spaces"
+  chmod 400 "$test_root/docker-fixture/file with spaces"
   tar -cf "$test_root/docker-fixture.tar" -C "$test_root/docker-fixture" .
   docker() {
     case "$1:$2" in
@@ -445,7 +446,11 @@ pass "Docker exec routing, noninteractive TTY and shell fallback"
   if dkfse abc123 worker-abc123; then exit 1; fi
   if dkfse broken; then exit 1; fi
   if dkfsi broken; then exit 1; fi
-  if dkfse abc123 ../outside; then exit 1; fi
+  dkfse abc123 "$test_root/explicit export path" || exit 1
+  [[ -f "$test_root/explicit export path/file with spaces" ]] || exit 1
+  [[ "$(stat -c %a "$test_root/explicit export path/file with spaces")" = 400 ]] || exit 1
+  dkfse --accessible abc123 accessible || exit 1
+  [[ "$(stat -c %a "accessible/file with spaces")" = 600 ]] || exit 1
 ) > "$test_root/current.log" 2>&1 || fail "Docker filesystem exports"
 pass "Docker exports handle replicas, refuse collisions and propagate failures"
 

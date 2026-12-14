@@ -176,21 +176,23 @@ _shellrc_docker_inspect_filesystem() (
 
 _shellrc_docker_export_filesystem() (
   set -o pipefail
-  local container_id="$1" destination="$2"
-  # Only accept a single safe path component as an extraction destination.
-  case "$destination" in
-    ''|.|..|*[!a-zA-Z0-9_.-]*)
-      printf 'Unsafe export directory name: %s\n' "$destination" >&2
-      return 2 ;;
-  esac
+  local container_id="$1" destination="$2" mode="${3:-preserve}"
+  local -a tar_options=(--no-same-owner -p)
+  [ -n "$destination" ] || return 2
   # mkdir without -p refuses existing directories, files and symlinks.
-  if ! mkdir -- "./$destination"; then
+  if ! mkdir -m 700 -- "$destination"; then
     printf 'Export requires a new directory: %s\n' "$destination" >&2
     return 1
   fi
-  if ! docker export "$container_id" | tar -xf - --no-same-owner --no-same-permissions -C "./$destination"; then
+  # Preserve original modes and timestamps, without restoring foreign UIDs.
+  if ! docker export "$container_id" | tar -xf - "${tar_options[@]}" -C "$destination"; then
     printf 'Export failed; partial contents retained in %s\n' "$destination" >&2
     return 1
+  fi
+  if [ "$mode" = accessible ]; then
+    # chmod -R u+rwX grants traversal to directories and preserves existing
+    # executable bits. Do not dereference symlinks in the extracted tree.
+    chmod -R u+rwX -- "$destination" || return
   fi
   printf 'Exported %s into %s\n' "$container_id" "$destination"
 )
@@ -204,18 +206,36 @@ dkfsi() {
 }
 
 dkfse() {
-  case "${1:-}" in -h|--help) printf 'Usage: dkfse [CONTAINER [NEW_DIRECTORY]]\n'; return 0 ;; esac
+  local mode=preserve
+  case "${1:-}" in -h|--help) printf 'Usage: dkfse [--accessible] [CONTAINER [NEW_DIRECTORY]]\n'; return 0 ;; esac
+  if [ "${1:-}" = --accessible ]; then mode=accessible; shift; fi
+  if [ "${1:-}" = -- ]; then shift; fi
   [ "$#" -le 2 ] || return 2
   local container_id="${1:-}"
   if [ -z "$container_id" ]; then container_id="$(_shellrc_docker_last_container)" || return; fi
-  _shellrc_docker_export_filesystem "$container_id" "${2:-$container_id}"
+  # The default name must be a single safe component; explicit output paths
+  # may be absolute or relative, including spaces.
+  if [ "$#" -lt 2 ]; then
+    case "$container_id" in ''|.|..|*/*) printf 'Specify an output directory\n' >&2; return 2 ;; esac
+  fi
+  _shellrc_docker_export_filesystem "$container_id" "${2:-$container_id}" "$mode"
 }
 
 # Process all running replicas independently. Preserve the historical service
 # directory name for single replicas; use service-ID for multiple replicas.
 _shellrc_compose_filesystems() {
   local action="$1" service_names service_name container_ids container_id destination failed=0
+  local output_directory=. mode=preserve
   shift
+  while [ "$action" = export ] && [ "$#" -gt 0 ]; do
+    case "$1" in
+      --accessible) mode=accessible; shift ;;
+      --output) [ "$#" -ge 2 ] || return 2; output_directory="$2"; shift 2 ;;
+      --) shift; break ;;
+      *) break ;;
+    esac
+  done
+  [ -d "$output_directory" ] || { printf 'Output directory must exist: %s\n' "$output_directory" >&2; return 1; }
   if [ "$#" -eq 0 ]; then
     service_names="$(docker compose config --services)" || return
   else
@@ -245,7 +265,7 @@ _shellrc_compose_filesystems() {
       case "$container_ids" in
         *$'\n'*) destination="$service_name-$container_id" ;;
       esac
-      _shellrc_docker_export_filesystem "$container_id" "$destination" || failed=1
+      _shellrc_docker_export_filesystem "$container_id" "$output_directory/$destination" "$mode" || failed=1
     done <<< "$container_ids"
   done <<< "$service_names"
   if [ "$processed" -eq 0 ]; then
@@ -261,7 +281,7 @@ dcfsi() {
 }
 
 dcfse() {
-  case "${1:-}" in -h|--help) printf 'Usage: dcfse [SERVICE ...]\n'; return 0 ;; esac
+  case "${1:-}" in -h|--help) printf 'Usage: dcfse [--accessible] [--output DIRECTORY] [SERVICE ...]\n'; return 0 ;; esac
   _shellrc_compose_filesystems export "$@"
 }
 
