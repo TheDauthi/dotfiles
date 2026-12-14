@@ -35,32 +35,34 @@ debug_message() {
   printf '%s\n' "$*" >&2
 }
 
-# A heuristic, not a complete IP address parser. Reject error pages and
-# responses belonging to the wrong address family.
-looks_like_address() {
-  case "$1:$2" in
-    4:*)
-      case "$2" in
-        ''|*[!0-9.]*) return 1 ;;
-        *.*) return 0 ;;
-      esac
-      ;;
-    6:*)
-      case "$2" in
-        ''|*[!0-9a-fA-F.:]*) return 1 ;;
-        *:*) return 0 ;;
-      esac
-      ;;
+# These are deliberately loose POSIX EREs, not full IP validators.
+# Share them between source filtering and both response parsers.
+address_pattern() {
+  case "$1" in
+    4) printf '%s\n' '^[0-9.]*[.][0-9.]*$' ;;
+    6) printf '%s\n' '^[0-9a-fA-F.:]*:[0-9a-fA-F.:]*$' ;;
   esac
+}
 
-  return 1
+# Require exactly one address in an HTTP response. Ignore surrounding
+# whitespace, but reject multiple records or explanatory text.
+parse_http_address() {
+  awk -v pattern="$(address_pattern "$1")" '
+    NF == 0 { next }
+    NF != 1 || $1 !~ pattern { invalid = 1; next }
+    { address = $1; count++ }
+    END {
+      if (!invalid && count == 1) print address
+      else exit 1
+    }
+  '
 }
 
 # --- Network transports ------------------------------------------------
 #
 # Each transport accepts a family, endpoint and hostname and returns
 # the observed public address. The literal endpoint is already known.
-# The caller validates the address and adds the service and client names.
+# Each parser validates its response; the caller adds lookup provenance.
 
 http_url() {
   case "$1" in
@@ -85,58 +87,58 @@ fetch_curl() (
   url="$(http_url "$endpoint")"
 
   # Do not use proxies, redirects, or the user's curl configuration.
-  run_request curl -q "-$family" -fsS \
+  response="$(run_request curl -q "-$family" -fsS \
     --max-time 2 \
     --noproxy '*' \
     -H "Host: $hostname" \
-    "$url"
+    "$url")" || return 1
+
+  if ! printf '%s\n' "$response" | parse_http_address "$family"; then
+    debug_message "[IPv$family] $endpoint returned a non-address response"
+    return 1
+  fi
 )
 
-# Ignore the resolver's own address, then extract answer records.
-# BIND prints "Address:"; BusyBox may print "Address 1:" instead.
-nslookup_answer_records() {
-  awk '
+# Ignore the resolver's own address, then select the first answer of
+# the requested family. Support both BIND and BusyBox output formats.
+parse_dns_address() {
+  awk -v pattern="$(address_pattern "$1")" '
     /^Name:[[:space:]]/ { in_answer = 1; next }
+    !in_answer { next }
 
-    in_answer && /^Address([[:space:]]+[0-9]+)?:[[:space:]]/ {
+    /^Address([[:space:]]+[0-9]+)?:[[:space:]]/ {
       sub(/^Address([[:space:]]+[0-9]+)?:[[:space:]]*/, "")
-      print $1
+      if ($1 ~ pattern) {
+        print $1
+        found = 1
+        exit
+      }
     }
+
+    END { if (!found) exit 1 }
   '
 }
 
 fetch_nslookup() (
-  family="$1"
-  endpoint="$2"
-  hostname="$3"
   record_type=A
-  [ "$family" != 6 ] || record_type=AAAA
+  [ "$1" != 6 ] || record_type=AAAA
 
   response="$(run_request nslookup \
-    "-type=$record_type" "${hostname%.}." "$endpoint")" || return 1
+    "-type=$record_type" "${3%.}." "$2")" || return 1
 
-  answers="$(printf '%s\n' "$response" | nslookup_answer_records)"
-
-  while read -r address; do
-    looks_like_address "$family" "$address" || continue
-    printf '%s\n' "$address"
-    return 0
-  done <<EOF
-$answers
-EOF
-
-  return 1
+  printf '%s\n' "$response" | parse_dns_address "$1"
 )
 
 # --- Lookup orchestration ----------------------------------------------
 
-# Select sources for the requested protocol. The shell checks address
-# families using the same heuristic it uses for returned addresses.
+# Normalize two-column HTTP sources and discard malformed records.
+# Filter by protocol and address family before attempting any requests.
 select_sources() {
-  awk -v protocol="$1" '
+  awk -v protocol="$1" -v pattern="$(address_pattern "$2")" '
     NF < 2 || NF > 3 || $1 ~ /^#/ { next }
-    NF == 2 && protocol == "http" { print $1, $2 }
-    NF == 3 && $3 == protocol { print $1, $2 }
+    $1 !~ pattern { next }
+    NF == 2 { $3 = "http" }
+    $3 == protocol { print $1, $2 }
   '
 }
 
@@ -146,19 +148,14 @@ lookup_with_client() (
   protocol="$3"
 
   command -v "$transport" >/dev/null 2>&1 || return 1
-  source_list="$(lookup_sources | select_sources "$protocol")"
+  source_list="$(lookup_sources | select_sources "$protocol" "$family")"
 
   while read -r endpoint hostname; do
-    looks_like_address "$family" "$endpoint" || continue
+    [ -n "$endpoint" ] || continue
     debug_message "[IPv$family] Trying $endpoint ($hostname; $transport)"
 
     if ! address="$("fetch_$transport" "$family" "$endpoint" "$hostname")"; then
       debug_message "[IPv$family] $transport failed for $endpoint"
-      continue
-    fi
-
-    if ! looks_like_address "$family" "$address"; then
-      debug_message "[IPv$family] $endpoint returned a non-address response"
       continue
     fi
 
