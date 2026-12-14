@@ -1,0 +1,290 @@
+#!/bin/sh
+# Standalone public-address diagnostic. Plain HTTP to literal addresses by
+# default; no shellrc, DNS, TLS, or proxy required for the basic lookup.
+
+sources() {
+  if [ "${MYIP_SOURCE+x}" = x ]; then
+    printf '%s\n' "$MYIP_SOURCE"
+    return
+  fi
+  cat <<'SOURCES'
+23.47.49.53 whatismyip.akamai.com
+104.16.184.241 icanhazip.com
+2606:4700::6810:b8f1 icanhazip.com
+2606:4700::6810:b9f1 icanhazip.com
+SOURCES
+}
+
+debug() {
+  [ "$debug_enabled" = 1 ] || return 0
+  printf '%s\n' "$*" >&2
+}
+
+fetch() {
+  if [ "$client" = curl ]; then
+    curl -q "-$1" -fsS --max-time "$timeout" --noproxy '*' \
+      -H "Host: $3" -w '\n%{remote_ip} %{time_total} %{http_code}\n' "$2"
+  else
+    # GNU wget and BusyBox differ in supported options. WGETRC=/dev/null
+    # also suppresses the user's startup file on older GNU versions.
+    WGETRC=/dev/null wget "-$1" $wget_no_config -q -T "$timeout" -t 1 \
+      --max-redirect=0 --no-proxy -O - --header="Host: $3" "$2"
+  fi
+}
+
+address_like() {
+  case "$1:$2" in
+    4:*) case "$2" in ''|*[!0-9.]* ) return 1 ;; *.*) return 0 ;; esac ;;
+    6:*) case "$2" in ''|*[!0-9a-fA-F.:]*) return 1 ;; *:*) return 0 ;; esac ;;
+  esac
+  return 1
+}
+
+try_endpoint() {
+  # Subshell isolates attempt state from the caller.
+  (
+    family="$1" endpoint="$2" host="$3" lookup_mode="$4"
+    url="http://$endpoint/"
+    case "$endpoint" in *:*) url="http://[$endpoint]/" ;; esac
+    debug "[IPv$family] Trying $endpoint ($host; $lookup_mode)"
+    response="$(fetch "$family" "$url" "$host" 2>&1)"
+    fetch_result=$?
+    if [ "$fetch_result" -ne 0 ]; then
+      debug "[IPv$family] $endpoint failed (exit $fetch_result): $response"
+      return 1
+    fi
+    answer="$(printf '%s\n' "$response" | awk 'NR == 1 {print $1}')"
+    if ! address_like "$family" "$answer"; then
+      debug "[IPv$family] $endpoint returned a non-address response"
+      return 1
+    fi
+    remote="$endpoint" elapsed=- http_code=-
+    if [ "$client" = curl ]; then
+      metadata="$(printf '%s\n' "$response" | awk 'END {printf "%s %d %s", $1, $2 * 1000, $3}')"
+      read -r remote elapsed http_code <<EOF
+$metadata
+EOF
+      case "$http_code" in 2??) ;; *) debug "[IPv$family] HTTP $http_code rejected"; return 1 ;; esac
+    elif [ "$lookup_mode" = dns ]; then
+      remote=-
+    fi
+    debug "[IPv$family] $answer from $host (HTTP $http_code, $elapsed ms)"
+    printf '%s %s %s %s\n' "$answer" "$host" "$remote" "$elapsed"
+  )
+}
+
+query() (
+  family="$1"
+  source_list="$(sources)"
+  # Keep loops in this subshell rather than depending on pipeline exit
+  # status or on a particular shell's pipeline variable semantics.
+  while read -r endpoint host extra; do
+    case "$endpoint" in ''|\#*) continue ;; esac
+    [ -n "$host" ] && [ -z "$extra" ] || continue
+    case "$endpoint" in *:*) endpoint_family=6 ;; *) endpoint_family=4 ;; esac
+    [ "$endpoint_family" = "$family" ] || continue
+    address_like "$family" "$endpoint" || continue
+    try_endpoint "$family" "$endpoint" "$host" direct && return 0
+  done <<EOF
+$source_list
+EOF
+  [ "$dns_fallback" = 1 ] || return 1
+  hostnames="$(printf '%s\n' "$source_list" | awk 'NF == 2 && $1 !~ /^#/ && !seen[$2]++ {print $2}')"
+  while read -r host; do
+    [ -n "$host" ] || continue
+    try_endpoint "$family" "$host" "$host" dns && return 0
+  done <<EOF
+$hostnames
+EOF
+  return 1
+)
+
+egress() (
+  family="$1" endpoint="$2"
+  [ "$endpoint" != - ] || { printf '%s\n' '- - -'; return; }
+  if command -v ip >/dev/null 2>&1; then
+    ip "-$family" route get "$endpoint" 2>/dev/null | awk '
+      {for (i=1; i<NF; i++) {
+        if ($i=="dev") dev=$(i+1)
+        if ($i=="src") src=$(i+1)
+        if ($i=="via") gw=$(i+1)
+      }}
+      END {print (dev?dev:"-"), (src?src:"-"), (gw?gw:"-")}'
+    return
+  fi
+  if command -v route >/dev/null 2>&1; then
+    inet_word=inet
+    if [ "$family" = 6 ]; then
+      inet_word=inet6
+      routing="$(route -n get -inet6 "$endpoint" 2>/dev/null)"
+    else
+      routing="$(route -n get "$endpoint" 2>/dev/null)"
+    fi
+    device="$(printf '%s\n' "$routing" | awk '/interface:/ {print $2; exit}')"
+    gateway="$(printf '%s\n' "$routing" | awk '/gateway:/ {print $2; exit}')"
+    local_address=
+    if [ -n "$device" ] && command -v ifconfig >/dev/null 2>&1; then
+      local_address="$(ifconfig "$device" 2>/dev/null | awk -v w="$inet_word" '$1==w && $2 !~ /^fe80/ {sub(/%.*/, "", $2); print $2; exit}')"
+    fi
+    printf '%s %s %s\n' "${device:--}" "${local_address:--}" "${gateway:--}"
+    return
+  fi
+  printf '%s\n' '- - -'
+)
+
+describe() {
+  if [ "$2" = - ]; then
+    printf 'Unknown\n'
+  elif [ "$2" = "$3" ]; then
+    printf 'Direct (addresses match)\n'
+  elif [ "$1" = 6 ]; then
+    printf 'Addresses differ (source selection or translation possible)\n'
+  else
+    case "$2" in
+      10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) printf 'Private address / NAT likely\n' ;;
+      100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*) printf 'Shared address / CGNAT possible\n' ;;
+      *) printf 'Addresses differ / translation possible\n' ;;
+    esac
+  fi
+}
+
+field() {
+  printf '  %-17s %s\n' "$1:" "${2:--}"
+}
+
+ipinfo() (
+  command -v jq >/dev/null 2>&1 || return 0
+  url="https://ipinfo.io/$1/json"
+  if [ "$client" = curl ]; then
+    set -- curl -q -fsS --max-time 3 --noproxy '*'
+    [ -z "${IPINFO_TOKEN:-}" ] || set -- "$@" -H "Authorization: Bearer $IPINFO_TOKEN"
+  else
+    set -- wget $wget_no_config -q -T 3 -t 1 --no-proxy -O -
+    [ -z "${IPINFO_TOKEN:-}" ] || set -- "$@" "--header=Authorization: Bearer $IPINFO_TOKEN"
+  fi
+  json="$(WGETRC=/dev/null "$@" "$url" 2>/dev/null)" || return 0
+  printf '%s\n' "$json" | jq -r '
+    if type == "object" and (has("error")|not) then
+      to_entries[] | select(.key != "ip" and .key != "readme") |
+      select(.value | type == "string" or type == "number") |
+      [.key, (.value|tostring)] | @tsv
+    else empty end' 2>/dev/null | awk -F '\t' '{printf "  %-17s %s\n", $1 ":", $2}'
+)
+
+diagnostics() {
+  family="$1" address="$2" host="$3" endpoint="$4" elapsed="$5"
+  routing="$(egress "$family" "$endpoint")"
+  read -r device local_address gateway <<EOF
+$routing
+EOF
+  field 'Public address' "$address"
+  field 'Local address' "$local_address"
+  field Interface "$device"
+  field Gateway "$gateway"
+  field Connection "$(describe "$family" "$local_address" "$address")"
+  case "$device" in wg*|tun*|tap*|utun*|ipsec*) field Tunnel 'Interface name suggests a tunnel' ;; esac
+  [ "$verbosity" -ge 2 ] || return 0
+  field 'Lookup service' "$host"
+  field 'Lookup endpoint' "$endpoint"
+  [ "$elapsed" = - ] || field 'Response time' "$elapsed ms"
+  info="$(ipinfo "$address")"
+  if [ -n "$info" ]; then
+    printf '\n  IP information (ipinfo.io)\n%s\n' "$info"
+  fi
+}
+
+environment_details() {
+  printf '\nEnvironment\n'
+  if [ -n "${http_proxy:-}${HTTP_PROXY:-}${https_proxy:-}${HTTPS_PROXY:-}${all_proxy:-}${ALL_PROXY:-}" ]; then
+    field Proxy 'Configured; ignored for lookup'
+  else
+    field Proxy 'Not configured'
+  fi
+  if [ -r /etc/resolv.conf ]; then
+    resolvers="$(awk '$1=="nameserver" {printf "%s%s", separator, $2; separator=", "}' /etc/resolv.conf)"
+    field 'DNS resolvers' "${resolvers:--}"
+    case "$resolvers" in *127.0.0.53*|*127.0.0.11*|*127.0.0.1*)
+      printf '  (Local resolver; upstream servers may differ)\n' ;;
+    esac
+  fi
+  if command -v resolvectl >/dev/null 2>&1; then
+    resolver_details="$(resolvectl dns 2>/dev/null)" || resolver_details=
+    [ -z "$resolver_details" ] || printf '%s\n' "$resolver_details" | sed 's/^/  /'
+  fi
+}
+
+usage() {
+  cat <<'HELP'
+Usage: myip [-4] [-6] [-v|-vv] [--debug] [--timeout SECONDS] [--dns-fallback]
+
+Print the public IPv4 address without DNS, TLS or proxies.
+  -4, -6         Select address families
+  -v             Routing diagnostics; defaults to both families
+  -vv            Also show lookup, DNS and optional IPInfo details
+  --debug        Trace endpoint attempts to stderr
+  --timeout N    Per-attempt timeout in seconds (default 1)
+  --dns-fallback Permit hostname lookup only after literal IPs fail
+
+MYIP_SOURCE overrides the default sources: one IP and HTTP hostname
+per line. IPINFO_TOKEN optionally authenticates IPInfo requests.
+HELP
+}
+
+verbosity=0 ipv4=0 ipv6=0 debug_enabled=0 dns_fallback=0 timeout=1
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -4) ipv4=1 ;;
+    -6) ipv6=1 ;;
+    -v) verbosity=$((verbosity + 1)) ;;
+    -vv) verbosity=2 ;;
+    --debug) debug_enabled=1 ;;
+    --dns-fallback) dns_fallback=1 ;;
+    --timeout)
+      shift
+      case "${1:-}" in ''|*[!0-9]*) printf 'myip: timeout must be a positive integer\n' >&2; exit 2 ;; esac
+      [ "$1" -gt 0 ] 2>/dev/null || { printf 'myip: timeout must be positive\n' >&2; exit 2; }
+      timeout="$1" ;;
+    -h|--help) usage; exit 0 ;;
+    *) printf 'myip: unknown option %s\n' "$1" >&2; exit 2 ;;
+  esac
+  shift
+done
+if [ "$ipv4$ipv6" = 00 ]; then
+  ipv4=1
+  [ "$verbosity" -eq 0 ] || ipv6=1
+fi
+if command -v curl >/dev/null 2>&1; then
+  client=curl
+elif command -v wget >/dev/null 2>&1; then
+  client=wget
+  wget_no_config=
+  if wget --help 2>&1 | grep -q -- '--no-config'; then wget_no_config=--no-config; fi
+else
+  printf 'myip: needs curl or wget\n' >&2
+  exit 1
+fi
+
+result_code=1
+for family in 4 6; do
+  case "$family:$ipv4:$ipv6" in 4:0:*|6:*:0) continue ;; esac
+  if [ "$verbosity" -gt 0 ]; then printf 'IPv%s\n' "$family"; fi
+  if ! result="$(query "$family")"; then
+    if [ "$verbosity" -gt 0 ]; then
+      printf '  No response\n'
+    else
+      printf 'myip: no IPv%s answer\n' "$family" >&2
+    fi
+    continue
+  fi
+  result_code=0
+  read -r address host endpoint elapsed <<EOF
+$result
+EOF
+  if [ "$verbosity" -eq 0 ]; then
+    printf '%s\n' "$address"
+  else
+    diagnostics "$family" "$address" "$host" "$endpoint" "$elapsed"
+  fi
+done
+[ "$verbosity" -lt 2 ] || environment_details
+exit "$result_code"
