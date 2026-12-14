@@ -423,7 +423,6 @@ MOCK
   if PATH="$test_root/myip-tools" /bin/sh bin/myip >/dev/null 2>&1; then exit 1; fi
   export MYIP_SOURCE='192.0.2.1 example.test'
   if PATH="$test_root/myip-tools" /bin/sh bin/myip >/dev/null 2>&1; then exit 1; fi
-  if PATH="$test_root/myip-tools" /bin/sh bin/myip --timeout 0 >/dev/null 2>&1; then exit 1; fi
 ) || fail "Standalone myip lookup and diagnostics"
 pass "myip direct fallback, IPv6, verbosity and failure handling"
 

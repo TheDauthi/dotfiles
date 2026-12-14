@@ -85,9 +85,10 @@ fetch_curl() (
   hostname="$3"
   url="$(http_url "$endpoint")"
 
+  # Bound HTTP attempts so an unreachable source does not delay fallback.
   # curl appends connection metadata as the final line, after the body.
   response="$(run_request curl -q "-$family" -fsS \
-    --max-time "$timeout" \
+    --max-time 2 \
     --noproxy '*' \
     -H "Host: $hostname" \
     -w '\n%{remote_ip} %{time_total} %{http_code}\n' \
@@ -161,14 +162,9 @@ fetch_nslookup() (
   hostname="$3"
   record_type="$(dns_record_type "$family")"
 
-  # Some BusyBox builds lack BIND's timeout and retry options.
-  if command -v timeout >/dev/null 2>&1; then
-    set -- timeout "$timeout" nslookup
-  else
-    set -- nslookup "-timeout=$timeout" -retry=1
-  fi
-
-  response="$(run_request "$@" \
+  # Use the client's normal timeout behavior rather than depending on
+  # implementation-specific options or an external timeout command.
+  response="$(run_request nslookup \
     "-type=$record_type" "${hostname%.}." "$endpoint")" || return 1
 
   answers="$(printf '%s\n' "$response" | nslookup_answer_records)"
@@ -509,14 +505,13 @@ print_environment_details() {
 
 print_usage() {
   cat <<'HELP'
-Usage: myip [-4] [-6] [-v|-vv] [--debug] [--timeout SECONDS]
+Usage: myip [-4] [-6] [-v|-vv] [--debug]
 
 Print the public IPv4 address without relying on system DNS, TLS or proxies.
   -4, -6         Select address families
   -v             Routing diagnostics; defaults to both families
   -vv            Also show lookup, DNS and optional IPInfo details
   --debug        Trace endpoint attempts to stderr
-  --timeout N    Per-attempt timeout in seconds (default 1)
 
 MYIP_SOURCE overrides the default sources: IP HOST [http|dns] per line.
 Direct DNS queries use literal resolver addresses, without system DNS.
@@ -530,7 +525,6 @@ parse_options() {
   ipv4=0
   ipv6=0
   debug_enabled=0
-  timeout=1
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -539,14 +533,6 @@ parse_options() {
       -v) verbosity=$((verbosity + 1)) ;;
       -vv) verbosity=2 ;;
       --debug) debug_enabled=1 ;;
-      --timeout)
-        shift
-        if ! valid_timeout "${1:-}"; then
-          printf 'myip: timeout must be a positive integer\n' >&2
-          exit 2
-        fi
-        timeout="$1"
-        ;;
       -h|--help)
         print_usage
         exit 0
@@ -565,14 +551,6 @@ parse_options() {
     ipv4=1
     [ "$verbosity" -eq 0 ] || ipv6=1
   fi
-}
-
-valid_timeout() {
-  case "$1" in
-    ''|*[!0-9]*) return 1 ;;
-  esac
-
-  [ "$1" -gt 0 ] 2>/dev/null
 }
 
 # Prefer HTTP, then direct DNS, regardless of source-list ordering.
