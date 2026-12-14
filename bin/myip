@@ -48,6 +48,7 @@ address_pattern() {
 # whitespace, but reject multiple records or explanatory text.
 parse_http_address() {
   awk -v pattern="$(address_pattern "$1")" '
+    { sub(/\r$/, "") }
     NF == 0 { next }
     NF != 1 || $1 !~ pattern { invalid = 1; next }
     { address = $1; count++ }
