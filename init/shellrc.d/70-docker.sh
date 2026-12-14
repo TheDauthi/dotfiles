@@ -391,18 +391,36 @@ _shellrc_docker_volume_operation() {
 
 # Shared lazy completion data. No Docker calls at startup.
 _shellrc_docker_completion_targets() {
-  local scope="$1" state="$2"
-  if [ "$scope" = docker ] || [ "$scope" = auto ]; then
-    if [ "$state" = all ]; then
-      docker ps -a --format '{{.Names}}' 2>/dev/null
-    else
-      docker ps --format '{{.Names}}' 2>/dev/null
-      docker ps --format '{{.Image}}' 2>/dev/null
-    fi
-  fi
-  if [ "$scope" = compose ] || [ "$scope" = auto ]; then
+  local scope="$1" state="$2" containers project_containers
+  if [ "$scope" = compose ]; then
     docker compose config --services 2>/dev/null
+    return 0
   fi
+  if [ "$state" = all ]; then
+    docker ps -a --format '{{.Names}}' 2>/dev/null
+    return 0
+  fi
+  if [ "$scope" = docker ]; then
+    docker ps --format '{{.Names}}' 2>/dev/null
+    return 0
+  fi
+
+  # Match by container ID, not by naming conventions. Keep the service
+  # name for a single replica, and individual names for scaled services.
+  containers="$(docker ps --no-trunc --format '{{.ID}}\t{{.Names}}' 2>/dev/null)" || return 0
+  project_containers="$(docker compose ps --status running --format '{{.ID}}\t{{.Service}}' --no-trunc 2>/dev/null)" || project_containers=
+  printf '%s\n' "$project_containers" | awk -F '\t' 'NF == 2 && $2 != "" {print $2}'
+  printf '%s\n' "$containers" | awk -F '\t' -v project="$project_containers" '
+    BEGIN {
+      split(project, rows, "\n")
+      for (row in rows) {
+        if (split(rows[row], fields, "\t") != 2) continue
+        service[fields[1]] = fields[2]
+        replicas[fields[2]]++
+      }
+    }
+    NF == 2 && $2 != "" && (!($1 in service) || replicas[service[$1]] > 1) {print $2}
+  '
   return 0
 }
 

@@ -386,6 +386,31 @@ if bash bin/shellrc tools unexpected >"$test_root/current.log" 2>&1; then
 fi
 pass "shellrc tools rejects unexpected arguments"
 
+# Completion canonicalizes current-project containers to service names.
+(
+  _shellrc_default_alias() { :; }
+  source init/shellrc.d/70-docker.sh
+  docker() {
+    case "$1:$2" in
+      compose:ps)
+        printf '%s\n' $'id1\tdb' $'id2\tweb' $'id3\tworker' $'id4\tworker' ;;
+      compose:config) printf '%s\n' db web worker ;;
+      ps:--no-trunc)
+        printf '%s\n' $'id1\tproject-db-1' $'id2\tproject-web-1' \
+          $'id3\tproject-worker-1' $'id4\tproject-worker-2' $'id5\tother-container' ;;
+      ps:-a) printf '%s\n' project-db-1 stopped-container ;;
+      *) return 1 ;;
+    esac
+  }
+  result="$(_shellrc_docker_completion_targets auto running | sort -u)"
+  expected="$(printf '%s\n' db other-container project-worker-1 project-worker-2 web worker | sort)"
+  [[ "$result" = "$expected" ]] || exit 1
+  result="$(_shellrc_docker_completion_targets docker all)"
+  grep -qx stopped-container <<< "$result" || exit 1
+  grep -qx project-db-1 <<< "$result" || exit 1
+) || fail "Docker canonical completion targets"
+pass "Docker completion prefers service names and preserves replica choices"
+
 # Docker helpers: use a fake Docker CLI; never contact a real daemon.
 (
   _shellrc_default_alias() { :; }
