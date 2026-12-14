@@ -70,15 +70,14 @@ http_url() {
   esac
 }
 
-# Capture errors for --debug without contaminating successful stdout.
-run_request() (
-  if ! response="$("$@" 2>&1)"; then
-    debug_message "$response"
-    return 1
+# Keep the response body separate from client diagnostics.
+run_request() {
+  if [ "$debug_enabled" = 1 ]; then
+    "$@"
+  else
+    "$@" 2>/dev/null
   fi
-
-  printf '%s\n' "$response"
-)
+}
 
 fetch_curl() (
   family="$1"
@@ -114,7 +113,7 @@ EOF
 $response
 EOF
 
-  printf '%s %s %s\n' "$address" "$remote_endpoint" "$elapsed_ms"
+  printf '%s %s %s\n' "${address:--}" "${remote_endpoint:--}" "${elapsed_ms:--}"
 )
 
 fetch_wget() (
@@ -155,7 +154,7 @@ EOF
   remote_endpoint="$endpoint"
   [ "$lookup_mode" != hostname ] || remote_endpoint=-
 
-  printf '%s %s -\n' "$address" "$remote_endpoint"
+  printf '%s %s -\n' "${address:--}" "$remote_endpoint"
 )
 
 dns_record_type() {
@@ -254,8 +253,11 @@ query_endpoint() (
 
   debug_message "[IPv$family] Trying $endpoint ($hostname; $transport)"
 
-  result="$("fetch_$transport" "$family" "$endpoint" "$hostname" "$lookup_mode")" ||
+  # Transport names come exclusively from detect_transports, not user input.
+  if ! result="$("fetch_$transport" "$family" "$endpoint" "$hostname" "$lookup_mode")"; then
+    debug_message "[IPv$family] $transport failed for $endpoint"
     return 1
+  fi
 
   read -r address remote_endpoint elapsed_ms <<EOF
 $result
@@ -283,7 +285,8 @@ lookup_literal_endpoints() (
       ''|\#*) continue ;;
     esac
 
-    [ -n "$hostname" ] && [ -z "$extra" ] || continue
+    [ -n "$hostname" ] || continue
+    [ -z "$extra" ] || continue
     [ "${protocol:-http}" = "$wanted_protocol" ] || continue
     looks_like_address "$family" "$endpoint" || continue
 
@@ -556,13 +559,17 @@ print_address_details() (
   fi
 )
 
-print_proxy_details() {
-  if [ -n "${http_proxy:-}${HTTP_PROXY:-}${https_proxy:-}${HTTPS_PROXY:-}${all_proxy:-}${ALL_PROXY:-}" ]; then
+print_proxy_details() (
+  proxy_settings="${http_proxy:-}${HTTP_PROXY:-}"
+  proxy_settings="$proxy_settings${https_proxy:-}${HTTPS_PROXY:-}"
+  proxy_settings="$proxy_settings${all_proxy:-}${ALL_PROXY:-}"
+
+  if [ -n "$proxy_settings" ]; then
     print_field Proxy 'Configured; ignored for lookup'
   else
     print_field Proxy 'Not configured'
   fi
-}
+)
 
 print_resolver_details() (
   # resolv.conf may contain only a local stub rather than its upstreams.
