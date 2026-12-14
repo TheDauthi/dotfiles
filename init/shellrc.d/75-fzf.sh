@@ -118,14 +118,30 @@ fh() {
   eval "$history_command"
 }
 
-# Select from the 30 most recently committed local branches.
+# Include local and remote branches, excluding symbolic remote HEAD refs.
 fbr() {
-  local branches branch
-  branches="$(git for-each-ref --count=30 --sort=-committerdate refs/heads/ --format='%(refname:short)')" || return
+  local branches branch local_branch
+  branches="$(git for-each-ref --sort=-committerdate --format='%(refname)%09%(symref)' refs/heads/ refs/remotes/)" || return
+  branches="$(printf '%s\n' "$branches" | awk -F '\t' '$1 != "" && $2 == "" {print $1}' | head -30)"
   [ -n "$branches" ] || return 1
   branch="$(printf '%s\n' "$branches" | _fzf_popup +m)" || return
-  [ -n "$branch" ] || return 1
-  git checkout "$branch"
+  case "$branch" in
+    refs/heads/*) git checkout "${branch#refs/heads/}" ;;
+    refs/remotes/*)
+      local_branch="${branch#refs/remotes/}"
+      local_branch="${local_branch#*/}"
+      if git show-ref --verify --quiet "refs/heads/$local_branch"; then
+        if [ "$(git for-each-ref --format='%(upstream)' "refs/heads/$local_branch")" = "$branch" ]; then
+          git checkout "$local_branch"
+        else
+          printf 'fbr: local branch %s already exists with a different upstream\n' "$local_branch" >&2
+          return 1
+        fi
+      else
+        git checkout -b "$local_branch" --track "$branch"
+      fi ;;
+    *) return 1 ;;
+  esac
 }
 
 # Enhance only the shortcuts that shellrc initialized, never caller aliases.
