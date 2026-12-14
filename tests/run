@@ -458,6 +458,7 @@ MOCK
 
   result="$(PATH="$tools" /bin/sh bin/myip -4 -vv)" || exit 1
   grep -q 'Transport:.*nslookup' <<< "$result" || exit 1
+  if grep -Eq '^(Environment|  (Proxy|DNS resolvers):)' <<< "$result"; then exit 1; fi
 
   # An installed but unsuccessful HTTP client must not prevent DNS recovery.
   cat > "$tools/curl" <<'MOCK'

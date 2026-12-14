@@ -457,50 +457,6 @@ print_address_details() (
   fi
 )
 
-print_proxy_details() (
-  proxy_settings="${http_proxy:-}${HTTP_PROXY:-}"
-  proxy_settings="$proxy_settings${https_proxy:-}${HTTPS_PROXY:-}"
-  proxy_settings="$proxy_settings${all_proxy:-}${ALL_PROXY:-}"
-
-  if [ -n "$proxy_settings" ]; then
-    print_field Proxy 'Configured; ignored for lookup'
-  else
-    print_field Proxy 'Not configured'
-  fi
-)
-
-print_resolver_details() (
-  # resolv.conf may contain only a local stub rather than its upstreams.
-  if [ -r /etc/resolv.conf ]; then
-    resolvers="$(awk '
-      $1 == "nameserver" {
-        printf "%s%s", separator, $2
-        separator = ", "
-      }
-    ' /etc/resolv.conf)"
-
-    print_field 'DNS resolvers' "${resolvers:--}"
-
-    case "$resolvers" in
-      *127.0.0.53*|*127.0.0.11*|*127.0.0.1*)
-        printf '  (Local resolver; upstream servers may differ)\n'
-        ;;
-    esac
-  fi
-
-  command -v resolvectl >/dev/null 2>&1 || return 0
-  resolver_details="$(resolvectl dns 2>/dev/null)" || return 0
-  [ -n "$resolver_details" ] || return 0
-
-  printf '%s\n' "$resolver_details" | sed 's/^/  /'
-)
-
-print_environment_details() {
-  printf '\nEnvironment\n'
-  print_proxy_details
-  print_resolver_details
-}
-
 # --- Command-line interface --------------------------------------------
 
 print_usage() {
@@ -510,7 +466,7 @@ Usage: myip [-4] [-6] [-v|-vv] [--debug]
 Print the public IPv4 address without relying on system DNS, TLS or proxies.
   -4, -6         Select address families
   -v             Routing diagnostics; defaults to both families
-  -vv            Also show lookup, DNS and optional IPInfo details
+  -vv            Also show lookup and optional IPInfo details
   --debug        Trace endpoint attempts to stderr
 
 MYIP_SOURCE overrides the default sources: IP HOST [http|dns] per line.
@@ -621,10 +577,6 @@ main() {
 
   if [ "$ipv6" = 1 ] && lookup_and_print 6; then
     result_code=0
-  fi
-
-  if [ "$verbosity" -ge 2 ]; then
-    print_environment_details
   fi
 
   return "$result_code"
