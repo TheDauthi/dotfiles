@@ -394,10 +394,10 @@ pass "shellrc tools rejects unexpected arguments"
 printf '%s\n' "$*" >> "$MYIP_TEST_LOG"
 case "$*" in
   *https://ipinfo.io/*) printf '{"org":"Example ISP"}\n'; exit 0 ;;
-  *http://192.0.2.1/*) printf 'error\n200\n'; exit 0 ;;
-  *http://192.0.2.4/*) printf '\n200\n'; exit 0 ;;
-  *http://192.0.2.2/*) printf '203.0.113.9\n200\n'; exit 0 ;;
-  *'http://[2001:db8::1]/'*) printf '2001:db8::9\n200\n'; exit 0 ;;
+  *http://192.0.2.1/*) printf 'error\n'; exit 0 ;;
+  *http://192.0.2.4/*) printf ''; exit 0 ;;
+  *http://192.0.2.2/*) printf '203.0.113.9\n'; exit 0 ;;
+  *'http://[2001:db8::1]/'*) printf '2001:db8::9\n'; exit 0 ;;
 esac
 exit 7
 MOCK
@@ -417,7 +417,7 @@ MOCK
   result="$(PATH="$test_root/myip-tools" /bin/sh bin/myip -4 -4 -6)" || exit 1
   [[ "$result" = $'203.0.113.9\n2001:db8::9' ]] || exit 1
   result="$(PATH="$test_root/myip-tools" /bin/sh bin/myip -4 -v)" || exit 1
-  grep -Eq '^v4[[:space:]]+203\.0\.113\.9[[:space:]]+private[[:space:]]+eth0[[:space:]]+192\.168\.1\.2$' <<< "$result" || exit 1
+  grep -Eq '^v4[[:space:]]+203\.0\.113\.9[[:space:]]+eth0[[:space:]]+192\.168\.1\.2 \(private\)$' <<< "$result" || exit 1
   if grep -q '192.168.1.1' <<< "$result"; then exit 1; fi
   if grep -q 'ipinfo.io' "$MYIP_TEST_LOG"; then exit 1; fi
   export MYIP_SOURCE='192.0.2.4 empty.test'

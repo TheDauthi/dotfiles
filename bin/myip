@@ -9,7 +9,7 @@
 # Functions that need temporary variables run in subshells. Command-line
 # settings are shared, but lookup data is passed as arguments.
 # Successful lookups return: ADDRESS HOST ENDPOINT CLIENT
-# A dash represents unavailable metadata. Debug messages go to stderr.
+# Debug messages go to stderr.
 
 # --- Configuration and common helpers ---------------------------------
 
@@ -84,63 +84,19 @@ fetch_curl() (
   hostname="$3"
   url="$(http_url "$endpoint")"
 
-  # Bound HTTP attempts so an unreachable source does not delay fallback.
-  # Append the status so redirects and empty bodies can be rejected.
-  response="$(run_request curl -q "-$family" -fsS \
+  # Do not use proxies, redirects, or the user's curl configuration.
+  run_request curl -q "-$family" -fsS \
     --max-time 2 \
     --noproxy '*' \
     -H "Host: $hostname" \
-    -w '\n%{http_code}\n' \
-    "$url")" || return 1
-
-  http_status="$(printf '%s\n' "$response" | awk 'END { print $1 }')"
-
-  case "$http_status" in
-    2??) ;;
-    *)
-      debug_message "HTTP $http_status rejected"
-      return 1
-      ;;
-  esac
-
-  read -r address remainder <<EOF
-$response
-EOF
-
-  printf '%s\n' "$address"
+    "$url"
 )
 
-dns_record_type() {
-  case "$1" in
-    4) printf 'A\n' ;;
-    6) printf 'AAAA\n' ;;
-  esac
-}
-
-# nslookup can return more than one record. Use the first
-# address of the requested family, not a CNAME or another record type.
-first_dns_address() (
-  family="$1"
-
-  while read -r address remainder; do
-    [ -z "$remainder" ] || continue
-    looks_like_address "$family" "$address" || continue
-
-    printf '%s\n' "$address"
-    return 0
-  done
-
-  return 1
-)
-
-# nslookup also prints the resolver's address. Only accept records in
-# the answer section, supporting both BIND and BusyBox output formats.
+# Ignore the resolver's own address, then extract answer records.
+# BIND prints "Address:"; BusyBox may print "Address 1:" instead.
 nslookup_answer_records() {
   awk '
-    /^Name:[[:space:]]/ {
-      in_answer = 1
-      next
-    }
+    /^Name:[[:space:]]/ { in_answer = 1; next }
 
     in_answer && /^Address([[:space:]]+[0-9]+)?:[[:space:]]/ {
       sub(/^Address([[:space:]]+[0-9]+)?:[[:space:]]*/, "")
@@ -153,72 +109,62 @@ fetch_nslookup() (
   family="$1"
   endpoint="$2"
   hostname="$3"
-  record_type="$(dns_record_type "$family")"
+  record_type=A
+  [ "$family" != 6 ] || record_type=AAAA
 
-  # Use the client's normal timeout behavior rather than depending on
-  # implementation-specific options or an external timeout command.
   response="$(run_request nslookup \
     "-type=$record_type" "${hostname%.}." "$endpoint")" || return 1
 
   answers="$(printf '%s\n' "$response" | nslookup_answer_records)"
-  address="$(printf '%s\n' "$answers" | first_dns_address "$family")" || return 1
 
-  printf '%s\n' "$address"
+  while read -r address; do
+    looks_like_address "$family" "$address" || continue
+    printf '%s\n' "$address"
+    return 0
+  done <<EOF
+$answers
+EOF
+
+  return 1
 )
 
 # --- Lookup orchestration ----------------------------------------------
 
-transport_protocol() {
-  case "$1" in
-    curl) printf 'http\n' ;;
-    nslookup) printf 'dns\n' ;;
-  esac
+# Select sources for the requested protocol. The shell checks address
+# families using the same heuristic it uses for returned addresses.
+select_sources() {
+  awk -v protocol="$1" '
+    NF < 2 || NF > 3 || $1 ~ /^#/ { next }
+    NF == 2 && protocol == "http" { print $1, $2 }
+    NF == 3 && $3 == protocol { print $1, $2 }
+  '
 }
 
-# The only place that knows about the individual transport functions.
-# Its result is the four-field record consumed by the output functions.
-query_endpoint() (
-  transport="$1"
-  family="$2"
-  endpoint="$3"
-  hostname="$4"
+lookup_with_client() (
+  family="$1"
+  transport="$2"
+  protocol="$3"
 
-  debug_message "[IPv$family] Trying $endpoint ($hostname; $transport)"
+  command -v "$transport" >/dev/null 2>&1 || return 1
+  source_list="$(lookup_sources | select_sources "$protocol")"
 
-  # Transport names come exclusively from detect_transports, not user input.
-  if ! address="$("fetch_$transport" "$family" "$endpoint" "$hostname")"; then
-    debug_message "[IPv$family] $transport failed for $endpoint"
-    return 1
-  fi
-
-  if ! looks_like_address "$family" "$address"; then
-    debug_message "[IPv$family] $endpoint returned a non-address response"
-    return 1
-  fi
-
-  debug_message "[IPv$family] $address from $hostname ($transport)"
-  printf '%s %s %s %s\n' "$address" "$hostname" "$endpoint" "$transport"
-)
-
-# Try the literal endpoints that match this client's protocol and family.
-lookup_literal_endpoints() (
-  transport="$1"
-  family="$2"
-  source_list="$3"
-  wanted_protocol="$(transport_protocol "$transport")"
-
-  while read -r endpoint hostname protocol extra; do
-    case "$endpoint" in
-      ''|\#*) continue ;;
-    esac
-
-    [ -n "$hostname" ] || continue
-    [ -z "$extra" ] || continue
-    [ "${protocol:-http}" = "$wanted_protocol" ] || continue
+  while read -r endpoint hostname; do
     looks_like_address "$family" "$endpoint" || continue
+    debug_message "[IPv$family] Trying $endpoint ($hostname; $transport)"
 
-    query_endpoint "$transport" "$family" "$endpoint" "$hostname" &&
-      return 0
+    if ! address="$("fetch_$transport" "$family" "$endpoint" "$hostname")"; then
+      debug_message "[IPv$family] $transport failed for $endpoint"
+      continue
+    fi
+
+    if ! looks_like_address "$family" "$address"; then
+      debug_message "[IPv$family] $endpoint returned a non-address response"
+      continue
+    fi
+
+    debug_message "[IPv$family] $address from $hostname ($transport)"
+    printf '%s %s %s %s\n' "$address" "$hostname" "$endpoint" "$transport"
+    return 0
   done <<EOF
 $source_list
 EOF
@@ -226,24 +172,21 @@ EOF
   return 1
 )
 
-lookup_address() (
-  family="$1"
-  source_list="$(lookup_sources)"
-
-  # Prefer HTTP observations. DNS requests may be intercepted by a
-  # resolver that reports its own address instead of ours.
-  for transport in $available_transports; do
-    lookup_literal_endpoints "$transport" "$family" "$source_list" && return 0
-  done
-
-  return 1
-)
+lookup_address() {
+  # HTTP is preferred because DNS may be intercepted by another resolver.
+  lookup_with_client "$1" curl http || lookup_with_client "$1" nslookup dns
+}
 
 # --- Routing and connection diagnostics --------------------------------
 
-# Report only the interface and source address selected for the endpoint.
-# This is a route estimate, not proof of the path a packet actually took.
-linux_egress_route() {
+# Optional Linux routing information. This is the kernel's route
+# estimate, not proof of the path the original request actually took.
+lookup_egress_route() {
+  if ! command -v ip >/dev/null 2>&1; then
+    printf '%s\n' '- -'
+    return
+  fi
+
   ip "-$1" route get "$2" 2>/dev/null | awk '
     {
       for (i = 1; i < NF; i++) {
@@ -256,56 +199,15 @@ linux_egress_route() {
   '
 }
 
-# BSD route reports the interface, but not necessarily the source address.
-# Do not guess an address from the interface configuration.
-bsd_egress_route() (
-  family="$1"
-  endpoint="$2"
-
-  if [ "$family" = 6 ]; then
-    route -n get -inet6 "$endpoint" 2>/dev/null
-  else
-    route -n get "$endpoint" 2>/dev/null
-  fi | awk '
-    /interface:/ { device = $2 }
-    END { print (device ? device : "-"), "-" }
-  '
-)
-
-lookup_egress_route() {
-  if command -v ip >/dev/null 2>&1; then
-    linux_egress_route "$@"
-  elif command -v route >/dev/null 2>&1; then
-    bsd_egress_route "$@"
-  else
-    printf '%s\n' '- -'
-  fi
-}
-
-# These labels describe the addresses, not NAT behavior or reachability.
-# IPv6 textual representations may differ even when the addresses match.
-address_relationship() (
-  local_address="$1"
-  public_address="$2"
-
-  case "$local_address" in
-    -|'') printf 'unknown\n'; return ;;
-  esac
-
-  if [ "$local_address" = "$public_address" ]; then
-    printf 'match\n'
-    return
-  fi
-
-  case "$local_address" in
+is_private_address() {
+  case "$1" in
     10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|[fF][cCdD]*:*)
-      printf 'private\n'
-      ;;
-    *)
-      printf 'differs\n'
+      return 0
       ;;
   esac
-)
+
+  return 1
+}
 
 # --- Human-readable output and optional enrichment ---------------------
 
@@ -318,14 +220,9 @@ lookup_ipinfo() (
   command -v jq >/dev/null 2>&1 || return 0
   command -v curl >/dev/null 2>&1 || return 0
 
-  url="https://ipinfo.io/$1/json"
-  set -- curl -q -fsS --max-time 3 --noproxy '*'
+  json="$(curl -q -fsS --max-time 3 --noproxy '*' \
+    "https://ipinfo.io/$1/json" 2>/dev/null)" || return 0
 
-  if [ -n "${IPINFO_TOKEN:-}" ]; then
-    set -- "$@" -H "Authorization: Bearer $IPINFO_TOKEN"
-  fi
-
-  json="$("$@" "$url" 2>/dev/null)" || return 0
   printf '%s\n' "$json" | jq -r '
     if type == "object" and (has("error")|not) then
       to_entries[] | select(.key != "ip" and .key != "readme") |
@@ -347,11 +244,18 @@ print_address_details() (
 $routing
 EOF
 
-  relationship="$(address_relationship "$local_address" "$address")"
-  printf 'v%s  %-15s  %-7s' "$family" "$address" "$relationship"
+  printf 'v%s  %-15s' "$family" "$address"
 
   [ "$device" = - ] || printf '  %s' "$device"
-  [ "$local_address" = - ] || printf '  %s' "$local_address"
+
+  if [ "$local_address" != - ]; then
+    printf '  %s' "$local_address"
+
+    if is_private_address "$local_address"; then
+      printf ' (private)'
+    fi
+  fi
+
   printf '\n'
 
   [ "$verbosity" -ge 2 ] || return 0
@@ -384,11 +288,10 @@ Print the public IPv4 address without relying on system DNS, TLS or proxies.
 
 MYIP_SOURCE overrides the default sources: IP HOST [http|dns] per line.
 Direct DNS queries use literal resolver addresses, without system DNS.
-IPINFO_TOKEN optionally authenticates IPInfo requests.
 HELP
 }
 
-# Options and detected client capabilities are shared configuration.
+# Command-line options are shared configuration.
 parse_options() {
   verbosity=0
   ipv4=0
@@ -420,23 +323,6 @@ parse_options() {
     ipv4=1
     [ "$verbosity" -eq 0 ] || ipv6=1
   fi
-}
-
-# Prefer HTTP, then direct DNS, regardless of source-list ordering.
-detect_transports() {
-  available_transports=
-
-  for transport in curl nslookup; do
-    command -v "$transport" >/dev/null 2>&1 || continue
-    available_transports="$available_transports $transport"
-  done
-
-  if [ -n "$available_transports" ]; then
-    return 0
-  fi
-
-  printf 'myip: needs curl or nslookup\n' >&2
-  return 1
 }
 
 print_lookup_failure() {
@@ -475,7 +361,10 @@ main() {
   # External command output must have predictable field names.
   export LC_ALL=C
 
-  detect_transports || return 1
+  if ! command -v curl >/dev/null 2>&1 && ! command -v nslookup >/dev/null 2>&1; then
+    printf 'myip: needs curl or nslookup\n' >&2
+    return 1
+  fi
 
   # Success means at least one of the requested families was resolved.
   result_code=1
