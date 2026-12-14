@@ -406,22 +406,24 @@ MOCK
 printf '192.0.2.2 via 192.168.1.1 dev eth0 src 192.168.1.2\n'
 MOCK
   chmod +x "$test_root/myip-tools/"*
-  export PATH="$test_root/myip-tools:$PATH"
+  for utility in awk cat; do
+    ln -s "$(command -v "$utility")" "$test_root/myip-tools/$utility" || exit 1
+  done
   export MYIP_TEST_LOG="$test_root/myip-requests"
   export MYIP_SOURCE=$'192.0.2.1 example.test\n192.0.2.2 backup.test\n2001:db8::1 ipv6.test'
-  result="$(sh bin/myip --debug 2>"$test_root/myip-debug")" || exit 1
+  result="$(PATH="$test_root/myip-tools" /bin/sh bin/myip --debug 2>"$test_root/myip-debug")" || exit 1
   [[ "$result" = 203.0.113.9 ]] || exit 1
   grep -q 'non-address response' "$test_root/myip-debug" || exit 1
-  result="$(sh bin/myip -4 -4 -6)" || exit 1
+  result="$(PATH="$test_root/myip-tools" /bin/sh bin/myip -4 -4 -6)" || exit 1
   [[ "$result" = $'203.0.113.9\n2001:db8::9' ]] || exit 1
-  result="$(sh bin/myip -4 -v)" || exit 1
+  result="$(PATH="$test_root/myip-tools" /bin/sh bin/myip -4 -v)" || exit 1
   grep -q 'Private address / NAT likely' <<< "$result" || exit 1
   if grep -q 'ipinfo.io' "$MYIP_TEST_LOG"; then exit 1; fi
   export MYIP_SOURCE='192.0.2.1 example.test'
-  if sh bin/myip >/dev/null 2>&1; then exit 1; fi
-  result="$(sh bin/myip --dns-fallback)" || exit 1
+  if PATH="$test_root/myip-tools" /bin/sh bin/myip >/dev/null 2>&1; then exit 1; fi
+  result="$(PATH="$test_root/myip-tools" /bin/sh bin/myip --dns-fallback)" || exit 1
   [[ "$result" = 203.0.113.10 ]] || exit 1
-  if sh bin/myip --timeout 0 >/dev/null 2>&1; then exit 1; fi
+  if PATH="$test_root/myip-tools" /bin/sh bin/myip --timeout 0 >/dev/null 2>&1; then exit 1; fi
 ) || fail "Standalone myip lookup and diagnostics"
 pass "myip direct fallback, IPv6, verbosity and explicit DNS fallback"
 
