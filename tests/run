@@ -427,37 +427,50 @@ MOCK
 ) || fail "Standalone myip lookup and diagnostics"
 pass "myip direct fallback, IPv6, verbosity and failure handling"
 
-# Test DNS-only recovery in a restricted PATH, without curl or wget.
+# Exercise nslookup without HTTP clients, using BIND and BusyBox formats.
 (
   tools="$test_root/myip-dns-tools"
   mkdir -p "$tools"
+
   for utility in awk cat; do
     ln -s "$(command -v "$utility")" "$tools/$utility" || exit 1
   done
-  cat > "$tools/dig" <<'MOCK'
-#!/bin/sh
-case "$*" in
-  *'@192.0.2.53'*' A') printf '203.0.113.53\n' ;;
-  *'@2001:db8::53'*' AAAA') printf '2001:db8::99\n' ;;
-  *) exit 1 ;;
-esac
-MOCK
+
   cat > "$tools/nslookup" <<'MOCK'
 #!/bin/sh
-printf 'Server: 192.0.2.53\nAddress: 192.0.2.53#53\n\nName: example.test\nAddress: 203.0.113.54\n'
+case "$*" in
+  *'-type=A example.test. 192.0.2.53')
+    printf 'Server: 192.0.2.53\nAddress: 192.0.2.53#53\n\nName: example.test\nAddress: 203.0.113.54\n'
+    ;;
+  *'-type=AAAA example.test. 2001:db8::53')
+    printf 'Server: 2001:db8::53\nAddress: 2001:db8::53#53\n\nName: example.test\nAddress 1: 2001:db8::99\n'
+    ;;
+  *)
+    exit 1
+    ;;
+esac
 MOCK
-  chmod +x "$tools/dig" "$tools/nslookup"
+
+  chmod +x "$tools/nslookup"
   export MYIP_SOURCE=$'192.0.2.53 example.test dns\n2001:db8::53 example.test dns'
+
   result="$(PATH="$tools" /bin/sh bin/myip -4 -6)" || exit 1
-  [[ "$result" = $'203.0.113.53\n2001:db8::99' ]] || exit 1
-  rm "$tools/dig"
-  result="$(PATH="$tools" /bin/sh bin/myip)" || exit 1
-  [[ "$result" = 203.0.113.54 ]] || exit 1
+  [[ "$result" = $'203.0.113.54\n2001:db8::99' ]] || exit 1
+
   result="$(PATH="$tools" /bin/sh bin/myip -4 -vv)" || exit 1
   grep -q 'Transport:.*nslookup' <<< "$result" || exit 1
-  if PATH="$tools" /bin/sh bin/myip -6 >/dev/null 2>&1; then exit 1; fi
-) || fail "myip DNS-only fallback"
-pass "myip dig and nslookup fallback without HTTP clients"
+
+  # An installed but unsuccessful HTTP client must not prevent DNS recovery.
+  cat > "$tools/curl" <<'MOCK'
+#!/bin/sh
+exit 7
+MOCK
+  chmod +x "$tools/curl"
+  export MYIP_SOURCE=$'192.0.2.1 example.test\n192.0.2.53 example.test dns'
+  result="$(PATH="$tools" /bin/sh bin/myip)" || exit 1
+  [[ "$result" = 203.0.113.54 ]] || exit 1
+) || fail "myip DNS recovery"
+pass "myip nslookup recovery with missing or failing curl"
 
 # Completion canonicalizes current-project containers to service names.
 (

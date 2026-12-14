@@ -3,11 +3,11 @@
 # Discover the address a remote service sees, even when local DNS, TLS,
 # or proxy configuration is broken. No shellrc installation is needed.
 #
-# Lookup order: curl, wget, dig, nslookup. All discovery requests use
+# Lookup order: curl, then nslookup. All discovery requests use
 # literal IP addresses; only optional IPInfo enrichment uses system DNS.
 #
 # Functions that need temporary variables run in subshells. Command-line
-# settings and detected client capabilities are shared, but lookup data
+# settings are shared, but lookup data
 # is passed as arguments. Successful lookups return five fields:
 #   ADDRESS HOST ENDPOINT MILLISECONDS CLIENT
 # A dash represents unavailable metadata. Debug messages go to stderr.
@@ -116,40 +116,6 @@ EOF
   printf '%s %s %s\n' "${address:--}" "${remote_endpoint:--}" "${elapsed_ms:--}"
 )
 
-fetch_wget() (
-  family="$1"
-  endpoint="$2"
-  hostname="$3"
-  url="$(http_url "$endpoint")"
-
-  # Do not let an HTTP redirect silently introduce hostname resolution.
-  [ -n "$wget_redirect_option" ] || return 1
-
-  set -- wget
-
-  if [ "$wget_family_supported" = 1 ]; then
-    set -- "$@" "-$family"
-  fi
-
-  if [ -n "$wget_no_config" ]; then
-    set -- "$@" "$wget_no_config"
-  fi
-
-  response="$(WGETRC=/dev/null run_request "$@" \
-    -q -T "$timeout" -t 1 \
-    "$wget_redirect_option" \
-    --no-proxy -O - \
-    --header="Host: $hostname" \
-    "$url")" || return 1
-
-  read -r address remainder <<EOF
-$response
-EOF
-
-  # wget does not report request duration; the literal endpoint is known.
-  printf '%s %s -\n' "${address:--}" "$endpoint"
-)
-
 dns_record_type() {
   case "$1" in
     4) printf 'A\n' ;;
@@ -157,7 +123,7 @@ dns_record_type() {
   esac
 }
 
-# dig and nslookup can return more than one record. Use the first
+# nslookup can return more than one record. Use the first
 # address of the requested family, not a CNAME or another record type.
 first_dns_address() (
   family="$1"
@@ -171,21 +137,6 @@ first_dns_address() (
   done
 
   return 1
-)
-
-fetch_dig() (
-  family="$1"
-  endpoint="$2"
-  hostname="$3"
-  record_type="$(dns_record_type "$family")"
-
-  response="$(run_request dig -r "-$family" \
-    +short "+time=$timeout" +tries=1 \
-    "@$endpoint" "${hostname%.}." "$record_type")" || return 1
-
-  address="$(printf '%s\n' "$response" | first_dns_address "$family")" || return 1
-
-  printf '%s %s -\n' "$address" "$endpoint"
 )
 
 # nslookup also prints the resolver's address. Only accept records in
@@ -230,8 +181,8 @@ fetch_nslookup() (
 
 transport_protocol() {
   case "$1" in
-    curl|wget) printf 'http\n' ;;
-    dig|nslookup) printf 'dns\n' ;;
+    curl) printf 'http\n' ;;
+    nslookup) printf 'dns\n' ;;
   esac
 }
 
@@ -425,26 +376,16 @@ print_field() {
 # Enrichment is best-effort and never required for success.
 lookup_ipinfo() (
   command -v jq >/dev/null 2>&1 || return 0
-  [ -n "$http_client" ] || return 0
+  command -v curl >/dev/null 2>&1 || return 0
 
   url="https://ipinfo.io/$1/json"
+  set -- curl -q -fsS --max-time 3 --noproxy '*'
 
-  if [ "$http_client" = curl ]; then
-    set -- curl -q -fsS --max-time 3 --noproxy '*'
-    if [ -n "${IPINFO_TOKEN:-}" ]; then
-      set -- "$@" -H "Authorization: Bearer $IPINFO_TOKEN"
-    fi
-  else
-    set -- wget -q -T 3 -t 1 --no-proxy -O -
-    if [ -n "$wget_no_config" ]; then
-      set -- "$@" "$wget_no_config"
-    fi
-    if [ -n "${IPINFO_TOKEN:-}" ]; then
-      set -- "$@" "--header=Authorization: Bearer $IPINFO_TOKEN"
-    fi
+  if [ -n "${IPINFO_TOKEN:-}" ]; then
+    set -- "$@" -H "Authorization: Bearer $IPINFO_TOKEN"
   fi
 
-  json="$(WGETRC=/dev/null "$@" "$url" 2>/dev/null)" || return 0
+  json="$("$@" "$url" 2>/dev/null)" || return 0
   printf '%s\n' "$json" | jq -r '
     if type == "object" and (has("error")|not) then
       to_entries[] | select(.key != "ip" and .key != "readme") |
@@ -488,7 +429,7 @@ print_lookup_details() (
   print_field Transport "$transport"
 
   case "$transport" in
-    dig|nslookup)
+    nslookup)
       print_field Note 'DNS observation; interception may affect result'
       ;;
   esac
@@ -634,50 +575,21 @@ valid_timeout() {
   [ "$1" -gt 0 ] 2>/dev/null
 }
 
-# Detect clients once, before making any requests.
+# Prefer HTTP, then direct DNS, regardless of source-list ordering.
 detect_transports() {
   available_transports=
-  http_client=
 
-  for transport in curl wget dig nslookup; do
+  for transport in curl nslookup; do
     command -v "$transport" >/dev/null 2>&1 || continue
-
     available_transports="$available_transports $transport"
-
-    case "$transport" in
-      curl|wget) http_client="${http_client:-$transport}" ;;
-    esac
   done
 
-  if [ -z "$available_transports" ]; then
-    printf 'myip: needs curl, wget, dig or nslookup\n' >&2
-    return 1
+  if [ -n "$available_transports" ]; then
+    return 0
   fi
 
-  return 0
-}
-
-# GNU and BusyBox wget support different command-line options.
-detect_wget_features() {
-  wget_no_config=
-  wget_redirect_option=
-  wget_family_supported=0
-
-  command -v wget >/dev/null 2>&1 || return 0
-
-  wget_help="$(wget --help 2>&1)"
-
-  case "$wget_help" in
-    *--no-config*) wget_no_config=--no-config ;;
-  esac
-
-  case "$wget_help" in
-    *--max-redirect*) wget_redirect_option=--max-redirect=0 ;;
-  esac
-
-  case "$wget_help" in
-    *--inet4-only*) wget_family_supported=1 ;;
-  esac
+  printf 'myip: needs curl or nslookup\n' >&2
+  return 1
 }
 
 print_lookup_failure() {
@@ -721,7 +633,6 @@ main() {
   export LC_ALL=C
 
   detect_transports || return 1
-  detect_wget_features
 
   # Success means at least one of the requested families was resolved.
   result_code=1
