@@ -394,10 +394,10 @@ pass "shellrc tools rejects unexpected arguments"
 printf '%s\n' "$*" >> "$MYIP_TEST_LOG"
 case "$*" in
   *https://ipinfo.io/*) printf '{"org":"Example ISP"}\n'; exit 0 ;;
-  *http://192.0.2.1/*) printf 'error\n192.0.2.1 0.001 200\n'; exit 0 ;;
-  *http://192.0.2.4/*) printf '\n192.0.2.4 0.001 200\n'; exit 0 ;;
-  *http://192.0.2.2/*) printf '203.0.113.9\n192.0.2.2 0.012 200\n'; exit 0 ;;
-  *'http://[2001:db8::1]/'*) printf '2001:db8::9\n2001:db8::1 0.023 200\n'; exit 0 ;;
+  *http://192.0.2.1/*) printf 'error\n200\n'; exit 0 ;;
+  *http://192.0.2.4/*) printf '\n200\n'; exit 0 ;;
+  *http://192.0.2.2/*) printf '203.0.113.9\n200\n'; exit 0 ;;
+  *'http://[2001:db8::1]/'*) printf '2001:db8::9\n200\n'; exit 0 ;;
 esac
 exit 7
 MOCK
@@ -417,7 +417,1222 @@ MOCK
   result="$(PATH="$test_root/myip-tools" /bin/sh bin/myip -4 -4 -6)" || exit 1
   [[ "$result" = $'203.0.113.9\n2001:db8::9' ]] || exit 1
   result="$(PATH="$test_root/myip-tools" /bin/sh bin/myip -4 -v)" || exit 1
-  grep -q 'Private address / NAT likely' <<< "$result" || exit 1
+  grep -Eq '^v4[[:space:]]+203\.0\.113\.9[[:space:]]+private[[:space:]]+eth0[[:space:]]+192\.168\.1\.2
+  if grep -q 'ipinfo.io' "$MYIP_TEST_LOG"; then exit 1; fi
+  export MYIP_SOURCE='192.0.2.4 empty.test'
+  if PATH="$test_root/myip-tools" /bin/sh bin/myip >/dev/null 2>&1; then exit 1; fi
+  export MYIP_SOURCE='192.0.2.1 example.test'
+  if PATH="$test_root/myip-tools" /bin/sh bin/myip >/dev/null 2>&1; then exit 1; fi
+) || fail "Standalone myip lookup and diagnostics"
+pass "myip direct fallback, IPv6, verbosity and failure handling"
+
+# Exercise nslookup without HTTP clients, using BIND and BusyBox formats.
+(
+  tools="$test_root/myip-dns-tools"
+  mkdir -p "$tools"
+
+  for utility in awk cat; do
+    ln -s "$(command -v "$utility")" "$tools/$utility" || exit 1
+  done
+
+  cat > "$tools/nslookup" <<'MOCK'
+#!/bin/sh
+case "$*" in
+  *'-type=A example.test. 192.0.2.53')
+    printf 'Server: 192.0.2.53\nAddress: 192.0.2.53#53\n\nName: example.test\nAddress: 203.0.113.54\n'
+    ;;
+  *'-type=AAAA example.test. 2001:db8::53')
+    printf 'Server: 2001:db8::53\nAddress: 2001:db8::53#53\n\nName: example.test\nAddress 1: 2001:db8::99\n'
+    ;;
+  *)
+    exit 1
+    ;;
+esac
+MOCK
+
+  chmod +x "$tools/nslookup"
+  export MYIP_SOURCE=$'192.0.2.53 example.test dns\n2001:db8::53 example.test dns'
+
+  result="$(PATH="$tools" /bin/sh bin/myip -4 -6)" || exit 1
+  [[ "$result" = $'203.0.113.54\n2001:db8::99' ]] || exit 1
+
+  result="$(PATH="$tools" /bin/sh bin/myip -4 -vv)" || exit 1
+  grep -q 'Transport:.*nslookup' <<< "$result" || exit 1
+  if grep -Eq '^(Environment|  (Proxy|DNS resolvers):)' <<< "$result"; then exit 1; fi
+
+  # An installed but unsuccessful HTTP client must not prevent DNS recovery.
+  cat > "$tools/curl" <<'MOCK'
+#!/bin/sh
+exit 7
+MOCK
+  chmod +x "$tools/curl"
+  export MYIP_SOURCE=$'192.0.2.1 example.test\n192.0.2.53 example.test dns'
+  result="$(PATH="$tools" /bin/sh bin/myip)" || exit 1
+  [[ "$result" = 203.0.113.54 ]] || exit 1
+) || fail "myip DNS recovery"
+pass "myip nslookup recovery with missing or failing curl"
+
+# Completion canonicalizes current-project containers to service names.
+(
+  _shellrc_default_alias() { :; }
+  source init/shellrc.d/70-docker.sh
+  docker() {
+    case "$1:$2" in
+      compose:ps)
+        printf '%s\n' $'id1\tdb' $'id2\tweb' $'id3\tworker' $'id4\tworker' ;;
+      compose:config) printf '%s\n' db web worker ;;
+      ps:--no-trunc)
+        printf '%s\n' $'id1\tproject-db-1' $'id2\tproject-web-1' \
+          $'id3\tproject-worker-1' $'id4\tproject-worker-2' $'id5\tother-container' ;;
+      ps:-a) printf '%s\n' project-db-1 stopped-container ;;
+      *) return 1 ;;
+    esac
+  }
+  result="$(_shellrc_docker_completion_targets auto running | sort -u)"
+  expected="$(printf '%s\n' db other-container project-worker-1 project-worker-2 web worker | sort)"
+  [[ "$result" = "$expected" ]] || exit 1
+  result="$(_shellrc_docker_completion_targets docker all)"
+  grep -qx stopped-container <<< "$result" || exit 1
+  grep -qx project-db-1 <<< "$result" || exit 1
+) || fail "Docker canonical completion targets"
+pass "Docker completion prefers service names and preserves replica choices"
+
+# Docker helpers: use a fake Docker CLI; never contact a real daemon.
+(
+  _shellrc_default_alias() { :; }
+  source init/shellrc.d/70-docker.sh
+  docker() {
+    case "$1:$2" in
+      container:inspect) [ "$3" = container ];;
+      exec:*) printf '%s\n' "$@";;
+      compose:exec) printf '%s\n' "$@";;
+      compose:config) printf '%s\n' service;;
+      compose:ps) printf '%s\n' service;;
+      ps:*) printf 'abc123\timage-container\n';;
+      *) return 1;;
+    esac
+  }
+  result="$(dkex container printf 'argument with spaces' </dev/null)" || exit 1
+  grep -qx 'argument with spaces' <<< "$result" || exit 1
+  grep -qx -- '-i' <<< "$result" || exit 1
+  result="$(dkex service ls </dev/null)" || exit 1
+  grep -qx compose <<< "$result" || exit 1
+  grep -qx -- '-T' <<< "$result" || exit 1
+  result="$(dksh container </dev/null)" || exit 1
+  grep -q 'exec bash' <<< "$result" || exit 1
+  result="$(dcsh service </dev/null)" || exit 1
+  grep -q 'exec sh' <<< "$result" || exit 1
+  result="$(dksh -u root container ash </dev/null)" || exit 1
+  grep -qx root <<< "$result" || exit 1
+  grep -qx ash <<< "$result" || exit 1
+  result="$(dkex </dev/null)" || exit 1
+  grep -qx service <<< "$result" || exit 1
+  result="$(dksh image/name </dev/null)" || exit 1
+  grep -qx abc123 <<< "$result" || exit 1
+  result="$(dkex --interactive=false container env </dev/null)" || exit 1
+  if grep -qx -- '-i' <<< "$result"; then exit 1; fi
+) || fail "Docker exec routing and argument preservation"
+pass "Docker exec routing, noninteractive TTY and shell fallback"
+
+(
+  _shellrc_default_alias() { :; }
+  source init/shellrc.d/70-docker.sh
+  mkdir -p "$test_root/docker-fixture" "$test_root/docker-exports"
+  printf 'fixture\n' > "$test_root/docker-fixture/file with spaces"
+  chmod 400 "$test_root/docker-fixture/file with spaces"
+  tar -cf "$test_root/docker-fixture.tar" -C "$test_root/docker-fixture" .
+  docker() {
+    case "$1:$2" in
+      compose:config) printf '%s\n' worker;;
+      compose:ps) printf '%s\n' abc123 def456;;
+      export:broken) return 7;;
+      export:*) cat "$test_root/docker-fixture.tar";;
+      *) return 1;;
+    esac
+  }
+  cd "$test_root/docker-exports" || exit 1
+  dkfsi abc123 | grep -q 'file with spaces' || exit 1
+  dcfse || exit 1
+  [[ -f 'worker-abc123/file with spaces' && -f 'worker-def456/file with spaces' ]] || exit 1
+  if dkfse abc123 worker-abc123; then exit 1; fi
+  if dkfse broken; then exit 1; fi
+  if dkfsi broken; then exit 1; fi
+  dkfse abc123 "$test_root/explicit export path" || exit 1
+  [[ -f "$test_root/explicit export path/file with spaces" ]] || exit 1
+  [[ "$(stat -c %a "$test_root/explicit export path/file with spaces")" = 400 ]] || exit 1
+  dkfse --accessible abc123 accessible || exit 1
+  [[ "$(stat -c %a "accessible/file with spaces")" = 600 ]] || exit 1
+) > "$test_root/current.log" 2>&1 || fail "Docker filesystem exports"
+pass "Docker exports handle replicas, refuse collisions and propagate failures"
+
+(
+  _shellrc_default_alias() { :; }
+  source init/shellrc.d/70-docker.sh
+  docker() {
+    printf '%s\n' "$@" >> "$test_root/docker-volume.log"
+    case "$1:$2" in
+      volume:inspect) [ "$3" = source ];;
+      volume:ls) printf '%s\n' source existing;;
+      volume:create) [ "$3" != failed-create ];;
+      run:*) return 0;;
+      *) return 1;;
+    esac
+  }
+  docker-helper volume clone source destination || exit 1
+  grep -qx 'type=volume,src=source,dst=/from,readonly,volume-nocopy' "$test_root/docker-volume.log" || exit 1
+  grep -qx 'type=volume,src=destination,dst=/to,volume-nocopy' "$test_root/docker-volume.log" || exit 1
+  : > "$test_root/docker-volume.log"
+  if docker-helper volume clone source existing; then exit 1; fi
+  if docker-helper volume clone source failed-create; then exit 1; fi
+  if grep -qx run "$test_root/docker-volume.log"; then exit 1; fi
+) > "$test_root/current.log" 2>&1 || fail "Docker volume clone guards"
+pass "Docker volume clone checks destination, creation and read-only source"
+
+# Optional-tool tests use synthetic executables and no network.
+run_logged bash tests/tools
+pass "optional tool management"
+run_logged bash tests/tool-publication
+pass "optional tool publication"
+
+# Run an interactive shell without a terminal; auto-attach is disabled too.
+for shell in bash zsh; do
+  if ! command -v "$shell" >/dev/null 2>&1; then
+    printf 'SKIP: %s not installed\n' "$shell"
+    skipped=$((skipped + 1))
+    continue
+  fi
+  if ! "$shell" -ic 'command -v pathprepend >/dev/null && command -v _load_shellrc_path >/dev/null && printf "SHELLRC_SMOKE_OK\\n"' </dev/null >"$test_root/current.log" 2>&1; then
+    fail "$shell startup failed"
+  fi
+  grep -qx SHELLRC_SMOKE_OK "$test_root/current.log" || fail "$shell did not reach smoke marker"
+  pass "$shell interactive startup"
+  # SHELL describes the login shell, not necessarily the running shell.
+  case "$shell" in
+    bash) other_shell=zsh ;;
+    zsh) other_shell=bash ;;
+  esac
+  run_logged env SHELL="/bin/$other_shell" EXPECTED_SHELL="$shell" "$shell" -ic '
+    [ "$RUNNING_SHELL" = "$EXPECTED_SHELL" ] &&
+    [ "$(_detect_shell)" = "$EXPECTED_SHELL" ] &&
+    "is_$EXPECTED_SHELL" &&
+    if [ "$EXPECTED_SHELL" = bash ]; then ! is_zsh; else ! is_bash; fi
+  ' </dev/null
+  pass "$shell detection with mismatched login shell"
+  run_logged "$shell" -ic '
+    uname() { printf "%s\n" "$TEST_KERNEL"; }
+    for TEST_KERNEL in Linux Darwin FreeBSD OpenBSD NetBSD CYGWIN_NT-10.0 Unknown; do
+      _detect_platform || exit 1
+      case "$TEST_KERNEL" in
+        Linux) is_linux || exit 1 ;;
+        Darwin) is_osx || exit 1 ;;
+        FreeBSD) is_bsd && [ "$_RELEASE" = freebsd ] || exit 1 ;;
+        OpenBSD|NetBSD) is_bsd && [ "$_RELEASE" = unknown ] || exit 1 ;;
+        CYGWIN*) is_cygwin || exit 1 ;;
+        Unknown) [ "$_PLATFORM" = unknown ] || exit 1 ;;
+      esac
+      if [ "$TEST_KERNEL" != Linux ]; then
+        ! is_debian || exit 1
+      fi
+    done
+  ' </dev/null
+  pass "$shell platform detection"
+  run_logged "$shell" -ic '
+    mkdir -p "$HOME/My Tools" "$HOME/100%" "$HOME/[literal]" || exit 1
+    PATH=":/bin::/bin:$HOME/My Tools:$HOME/100%:$HOME/[literal]:.:/usr/bin:"
+    _cleanup_path
+    [ "$PATH" = "/bin:$HOME/My Tools:$HOME/100%:$HOME/[literal]:.:/usr/bin" ] || exit 1
+    pathremove "$HOME/[literal]" /bin
+    [ "$PATH" = "$HOME/My Tools:$HOME/100%:.:/usr/bin" ] || exit 1
+    pathprepend "$HOME/100%" "$HOME/My Tools"
+    [ "$PATH" = "$HOME/My Tools:$HOME/100%:.:/usr/bin" ] || exit 1
+    pathappend "$HOME/My Tools" "$HOME/[literal]"
+    [ "$PATH" = "$HOME/100%:.:/usr/bin:$HOME/My Tools:$HOME/[literal]" ] || exit 1
+    PATH="/missing-directory:/bin:/bin"
+    pathremove /bin
+    [ "$PATH" = /missing-directory ] || exit 1
+    pathappend /missing-directory
+    pathprepend /missing-directory
+    [ "$PATH" = /missing-directory ] || exit 1
+    pathremove /missing-directory
+    [ -z "$PATH" ] || exit 1
+    PATH="::"
+    _cleanup_path
+    [ -z "$PATH" ] || exit 1
+    pathprepend "$HOME/My Tools"
+    [ "$PATH" = "$HOME/My Tools" ] || exit 1
+    pathappend "$HOME/100%"
+    [ "$PATH" = "$HOME/My Tools:$HOME/100%" ] || exit 1
+  ' </dev/null
+  pass "$shell PATH helpers"
+  run_logged "$shell" -ic '
+    fixture="$HOME/.shellrc/loader-order-test"
+    mkdir -p "$fixture/20-tools" "$fixture/40-target" || exit 1
+    ln -s 40-target "$fixture/30-link" || exit 1
+    for module in 10-init.sh 20-tools.sh 20-tools/10-common.sh 20-tools/90-extra.sh 40-target/50-module.sh .hidden.sh 60-specific.bash 60-specific.zsh; do
+      printf "%s\n" "printf \"%s\\n\" \"$module\" >> \"\$HOME/loader-order.log\"" > "$fixture/$module"
+    done
+    # The oracle is the original full-path find/grep/sort pipeline.
+    expected="$(find -L "$fixture" | grep -E "\\.(sh|$RUNNING_SHELL)\$" | sort)"
+    expected_order=""
+    while IFS= read -r module; do
+      label="${module#"$fixture/"}"
+      case "$label" in
+        30-link/*) label="40-target/${label#30-link/}" ;;
+      esac
+      expected_order="${expected_order:+$expected_order
+}$label"
+    done <<< "$expected"
+    rm -f "$HOME/loader-order.log"
+    _load_shellrc_path loader-order-test
+    actual_order="$(cat "$HOME/loader-order.log")"
+    if [ "$actual_order" != "$expected_order" ]; then
+      printf "Expected:\n%s\nActual:\n%s\n" "$expected_order" "$actual_order"
+      exit 1
+    fi
+    printf "%s\n" "$actual_order"
+    rm -rf "$fixture"
+  ' </dev/null
+  pass "$shell recursive module load order"
+  run_logged "$shell" -ic '
+    fixture="$HOME/.shellrc"
+    mkdir -p "$fixture/z-loader/20-dir/10-nested" "$fixture/z-loader/30-other/01-nested" "$fixture/a-loader" || exit 1
+    for module in "z-loader/20-dir.sh" "z-loader/20-dir/10-nested/05-first.sh" "z-loader/20-dir/90-last.sh" "z-loader/30-other/01-nested/01-first.sh" "z-loader/30-other/10 My Tools [literal].sh" "a-loader/01-first.sh"; do
+      printf "%s\n" "printf \"%s\\n\" \"$module\" >> \"\$HOME/combined-loader.log\"" > "$fixture/$module"
+    done
+    expected="$(for group in z-loader a-loader; do
+      find -L "$fixture/$group" -type f | sort
+    done)"
+    expected_order=""
+    while IFS= read -r module; do
+      label="${module#"$fixture/"}"
+      expected_order="${expected_order:+$expected_order
+}$label"
+    done <<< "$expected"
+    rm -f "$HOME/combined-loader.log"
+    _load_shellrc_path z-loader nonexistent-loader a-loader
+    actual_order="$(cat "$HOME/combined-loader.log")"
+    if [ "$actual_order" != "$expected_order" ]; then
+      printf "Expected:\n%s\nActual:\n%s\n" "$expected_order" "$actual_order"
+      exit 1
+    fi
+    rm -rf "$fixture/z-loader" "$fixture/a-loader"
+  ' </dev/null
+  pass "$shell combined module groups and whitespace"
+  run_logged "$shell" -ic '
+    unset _shellrc_bootstrap_state
+    mkdir -p "$HOME/.shellrc/init.d"
+    printf "%s\n" "SHELLRC_BOOTSTRAP_COUNT=\$((\${SHELLRC_BOOTSTRAP_COUNT:-0} + 1))" "source \"\$HOME/.shellrc/init\"" > "$HOME/.shellrc/init.d/99-bootstrap-test.sh"
+    source "$HOME/.shellrc/init"
+    source "$HOME/.shellrc/init"
+    _init_shellrc
+    [ "$SHELLRC_BOOTSTRAP_COUNT" = 1 ] && [ "$_shellrc_bootstrap_state" = ready ]
+  ' </dev/null
+  pass "$shell bootstrap idempotency"
+  rm -f "$HOME/.shellrc/init.d/99-bootstrap-test.sh"
+  if [[ "$verbose" == true ]]; then
+    cat "$test_root/current.log"
+  fi
+done
+# Verify settings execute once and do not reset a caller's later override.
+cp "$HOME/.shellrc/local.d/settings.sh" "$test_root/settings.before-precedence"
+printf '%s\n' 'SHELLRC_SETTINGS_COUNT=$((${SHELLRC_SETTINGS_COUNT:-0} + 1))' 'SHELLRC_SETTINGS_TEST=machine' >> "$HOME/.shellrc/local.d/settings.sh"
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  case "$shell" in
+    bash) startup_command=(bash --noprofile --norc -ic) ;;
+    zsh) startup_command=(zsh -f -ic) ;;
+  esac
+  run_logged "${startup_command[@]}" '
+    source "$HOME/.shellrc/init"
+    [ "$SHELLRC_SETTINGS_COUNT" = 1 ] && [ "$SHELLRC_SETTINGS_TEST" = machine ] || exit 1
+    SHELLRC_SETTINGS_TEST=caller
+    shellrc_load
+    source "$HOME/.shellrc/init"
+    [ "$SHELLRC_SETTINGS_COUNT" = 1 ] && [ "$SHELLRC_SETTINGS_TEST" = caller ]
+  ' </dev/null
+  pass "$shell settings precedence"
+done
+mv "$test_root/settings.before-precedence" "$HOME/.shellrc/local.d/settings.sh"
+
+# Pager defaults must preserve existing values, including explicit emptiness.
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged "$shell" -c '
+    module="$HOME/.shellrc/shellrc.d/05-enhanced-less.sh"
+    unset LESS
+    LESSOPEN=custom-open
+    LESSCLOSE=custom-close
+    source "$module"
+    [ "$LESS" = -FSXRc ] && [ "$LESSOPEN" = custom-open ] && [ "$LESSCLOSE" = custom-close ] || exit 1
+    LESS=-R
+    source "$module"
+    [ "$LESS" = -R ] || exit 1
+    LESS=
+    LESSOPEN=
+    unset LESSCLOSE
+    source "$module"
+    [ -z "$LESS" ] && [ -z "$LESSOPEN" ] && [ -z "${LESSCLOSE+x}" ]
+  '
+  pass "$shell pager defaults preserve user settings"
+done
+
+# Prompt selection: test literal defaults, user-owned prompts, and explicit modes.
+run_logged bash --noprofile --norc -ic '
+  module="$HOME/.shellrc/shellrc.d/05-color-prompt.bash"
+  unset SHELLRC_PROMPT PROMPT_COMMAND
+  TERM=dumb
+  for stock_prompt in "\s-\v\\$ " "\h:\W \u\\$ "; do
+    PS1="$stock_prompt"
+    source "$module"
+    [[ "$PS1" == *$"\u@\h:\w"* ]] || exit 1
+    [[ "$PS1" != "$stock_prompt" ]] || exit 1
+  done
+  for existing_prompt in "custom> " "\u@\h:\w\\$ "; do
+    PS1="$existing_prompt"
+    TERM=xterm
+    source "$module"
+    [[ "$PS1" == "$existing_prompt" ]] || exit 1
+  done
+  PS1="\s-\v\\$ "
+  PROMPT_COMMAND=:
+  source "$module"
+  [[ "$PS1" == "\s-\v\\$ " ]] || exit 1
+  unset PROMPT_COMMAND
+  SHELLRC_PROMPT=off
+  source "$module"
+  [[ "$PS1" == "\s-\v\\$ " ]] || exit 1
+  SHELLRC_PROMPT=force
+  NO_COLOR=1
+  PS1="custom> "
+  source "$module"
+  [[ "$PS1" == *"\u@\h:\w"* && "$PS1" != *"\033["* ]]
+' </dev/null
+pass "bash prompt selection and opt-outs"
+
+if command -v zsh >/dev/null 2>&1; then
+  run_logged zsh -f -ic '
+    module="$HOME/.shellrc/shellrc.d/90-prompt.zsh"
+    unset SHELLRC_PROMPT ZSH_THEME
+    RPROMPT=
+    TERM=dumb
+    for stock_prompt in "%m%# " "%n@%m %1~ %# "; do
+      PROMPT="$stock_prompt"
+      RPROMPT=
+      source "$module"
+      [[ "$PROMPT" == *"%n@%m:%~"* && "$PROMPT" != *"%F{"* ]] || exit 1
+    done
+    PROMPT="custom> "
+    RPROMPT="custom right"
+    source "$module"
+    [[ "$PROMPT" == "custom> " && "$RPROMPT" == "custom right" ]] || exit 1
+    PROMPT="%m%# "
+    RPROMPT=
+    ZSH_THEME=robbyrussell
+    source "$module"
+    [[ "$PROMPT" == "%m%# " ]] || exit 1
+    unset ZSH_THEME
+    SHELLRC_PROMPT=off
+    source "$module"
+    [[ "$PROMPT" == "%m%# " ]] || exit 1
+    SHELLRC_PROMPT=force
+    NO_COLOR=1
+    TERM=xterm
+    PROMPT="custom> "
+    source "$module"
+    [[ "$PROMPT" == *"%n@%m:%~"* && "$PROMPT" != *"%F{"* ]]
+  ' </dev/null
+  pass "zsh prompt selection and opt-outs"
+fi
+
+# History defaults, customization and prompt hook compatibility.
+run_logged bash --noprofile --norc -ic '
+  module="$HOME/.shellrc/shellrc.d/05-history.bash"
+  unset SHELLRC_HISTORY HISTCONTROL HISTIGNORE PROMPT_COMMAND
+  HISTSIZE=500
+  HISTFILESIZE=500
+  HISTFILE="$HOME/history-test"
+  source "$module"
+  [ "$HISTSIZE" = 32768 ] && [ "$HISTFILESIZE" = 32768 ] || exit 1
+  [ "$HISTCONTROL" = erasedups:ignoreboth ] || exit 1
+  [ "$PROMPT_COMMAND" = "history -a" ] || exit 1
+  shopt -q histappend || exit 1
+  HISTSIZE=12345
+  HISTFILESIZE=54321
+  HISTCONTROL=ignorespace
+  HISTIGNORE=
+  PROMPT_COMMAND="printf custom"
+  source "$module"
+  expected="$(printf "%s\n" "printf custom" "history -a")"
+  [ "$PROMPT_COMMAND" = "$expected" ] || exit 1
+  source "$module"
+  [ "$PROMPT_COMMAND" = "$expected" ] || exit 1
+  [ "$HISTSIZE" = 12345 ] && [ "$HISTFILESIZE" = 54321 ] &&
+    [ "$HISTCONTROL" = ignorespace ] && [ -z "$HISTIGNORE" ]
+' </dev/null
+pass "bash history defaults and scalar prompt hooks"
+
+run_logged bash --noprofile --norc -ic '
+  module="$HOME/.shellrc/shellrc.d/05-history.bash"
+  unset SHELLRC_HISTORY PROMPT_COMMAND
+  HISTFILE="$HOME/history-test"
+  HISTSIZE=500
+  HISTFILESIZE=500
+  if (( BASH_VERSINFO[0] >= 5 )); then
+    PROMPT_COMMAND=("printf first" "printf second")
+    source "$module"
+    source "$module"
+    [ "${#PROMPT_COMMAND[@]}" = 3 ] &&
+      [ "${PROMPT_COMMAND[0]}" = "printf first" ] &&
+      [ "${PROMPT_COMMAND[1]}" = "printf second" ] &&
+      [ "${PROMPT_COMMAND[2]}" = "history -a" ] || exit 1
+  fi
+  unset PROMPT_COMMAND
+  HISTSIZE=0
+  HISTFILESIZE=0
+  source "$module"
+  [ "$HISTSIZE" = 0 ] && [ "$HISTFILESIZE" = 0 ] &&
+    [ -z "${PROMPT_COMMAND+x}" ] || exit 1
+  SHELLRC_HISTORY=0
+  HISTSIZE=500
+  HISTFILESIZE=500
+  shopt -u histappend
+  source "$module"
+  [ "$HISTSIZE" = 500 ] && [ "$HISTFILESIZE" = 500 ] &&
+    ! shopt -q histappend
+' </dev/null
+pass "bash history opt-out and array prompt hooks"
+
+if command -v zsh >/dev/null 2>&1; then
+  run_logged zsh -f -ic '
+    module="$HOME/.shellrc/shellrc.d/05-history.zsh"
+    unset SHELLRC_HISTORY HISTFILE
+    HISTSIZE=30
+    SAVEHIST=0
+    unsetopt share_history inc_append_history_time
+    source "$module"
+    [ "$HISTFILE" = "$HOME/.zsh_history" ] &&
+      [ "$HISTSIZE" = 32768 ] && [ "$SAVEHIST" = 32768 ] &&
+      [[ -o inc_append_history && -o hist_ignore_space && -o hist_ignore_dups ]]
+  ' </dev/null
+  pass "zsh stock history defaults and incremental saving"
+  run_logged zsh -f -ic '
+    module="$HOME/.shellrc/shellrc.d/05-history.zsh"
+    unset SHELLRC_HISTORY
+    HISTFILE="$HOME/custom-history"
+    HISTSIZE=12345
+    SAVEHIST=10000
+    unsetopt inc_append_history
+    setopt share_history
+    source "$module"
+    [ "$HISTSIZE" = 12345 ] && [ "$SAVEHIST" = 10000 ] &&
+      [ "$HISTFILE" = "$HOME/custom-history" ] &&
+      [[ -o share_history && ! -o inc_append_history ]] || exit 1
+    unsetopt share_history
+    SAVEHIST=0
+    source "$module"
+    [ "$SAVEHIST" = 0 ] && [[ ! -o inc_append_history ]] || exit 1
+    SHELLRC_HISTORY=0
+    unsetopt hist_ignore_space hist_ignore_dups
+    HISTSIZE=30
+    source "$module"
+    [ "$HISTSIZE" = 30 ] && [[ ! -o hist_ignore_space && ! -o hist_ignore_dups ]]
+  ' </dev/null
+  pass "zsh custom history settings and opt-out"
+fi
+
+# Exercise fzf configuration with a stub integration, without interactive fzf.
+mkdir -p "$test_root/fzf-bin"
+cat > "$test_root/fzf-bin/fzf" <<'FZF'
+#!/bin/sh
+case "$1" in
+  --bash|--zsh)
+    printf '%s\n' 'SHELLRC_FZF_INTEGRATION_LOADED=1'
+    printf '%s\n' 'SHELLRC_FZF_TRIGGER_AT_LOAD="$FZF_COMPLETION_TRIGGER"'
+    printf '%s\n' 'SHELLRC_FZF_CTRL_R_AT_LOAD="$FZF_CTRL_R_OPTS"'
+    ;;
+esac
+FZF
+printf '%s\n' '#!/bin/sh' 'exit 0' > "$test_root/fzf-bin/fzf-tmux"
+chmod +x "$test_root/fzf-bin/fzf" "$test_root/fzf-bin/fzf-tmux"
+
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged env FZF_TEST_BIN="$test_root/fzf-bin" "$shell" -c '
+    source "$HOME/.shellrc/init"
+    pathprepend "$FZF_TEST_BIN"
+    unset TMUX FZF_TMUX FZF_COMPLETION_TRIGGER FZF_CTRL_T_OPTS FZF_CTRL_R_OPTS
+    module_dir="$HOME/.shellrc/shellrc.d"
+    source "$module_dir/75-fzf.sh"
+    source "$module_dir/76-fzf-completion.$RUNNING_SHELL"
+    [ "$FZF_TMUX" = 1 ] && [ -n "$FZF_CTRL_T_OPTS" ] &&
+      [ "$SHELLRC_FZF_INTEGRATION_LOADED" = 1 ] &&
+      [ "${FZF_COMPLETION_TRIGGER+x}" = x ] &&
+      [ -z "$SHELLRC_FZF_TRIGGER_AT_LOAD" ] || exit 1
+    if [ "$RUNNING_SHELL" = zsh ]; then
+      [ -n "$FZF_CTRL_R_OPTS" ] &&
+        [ "$SHELLRC_FZF_CTRL_R_AT_LOAD" = "$FZF_CTRL_R_OPTS" ] || exit 1
+    fi
+    alias ft | command grep -q _fzf_popup
+  '
+  pass "$shell fzf defaults available before integration"
+  run_logged env FZF_TEST_BIN="$test_root/fzf-bin" "$shell" -c '
+    source "$HOME/.shellrc/init"
+    pathprepend "$FZF_TEST_BIN"
+    unset TMUX
+    FZF_TMUX=0
+    FZF_COMPLETION_TRIGGER="**"
+    FZF_CTRL_T_OPTS=
+    FZF_CTRL_R_OPTS=
+    alias ft=custom-ft
+    module_dir="$HOME/.shellrc/shellrc.d"
+    source "$module_dir/75-fzf.sh"
+    source "$module_dir/76-fzf-completion.$RUNNING_SHELL"
+    [ "$FZF_TMUX" = 0 ] &&
+      [ "$FZF_COMPLETION_TRIGGER" = "**" ] &&
+      [ "$SHELLRC_FZF_TRIGGER_AT_LOAD" = "**" ] &&
+      [ -z "$FZF_CTRL_T_OPTS" ] && [ -z "$FZF_CTRL_R_OPTS" ] &&
+      [ -z "$SHELLRC_FZF_CTRL_R_AT_LOAD" ] || exit 1
+    alias ft | command grep -q custom-ft
+  '
+  pass "$shell fzf preserves existing environment and alias"
+done
+
+# Standalone Zsh completion gets menu selection without overriding configuration.
+if command -v zsh >/dev/null 2>&1; then
+  run_logged zsh -f -c '
+    source "$HOME/.shellrc/shellrc.d/02-enable-bash-completion.zsh"
+    zstyle -a ":completion:*" menu menu_style &&
+      [[ "$menu_style[1]" = select ]]
+  '
+  pass "standalone zsh defaults to interactive completion menu"
+  run_logged zsh -f -c '
+    zstyle ":completion:*" menu no
+    source "$HOME/.shellrc/shellrc.d/02-enable-bash-completion.zsh"
+    zstyle -a ":completion:*" menu menu_style &&
+      [[ "$menu_style[1]" = no ]]
+  '
+  pass "standalone zsh preserves configured completion menu"
+fi
+
+# Preserve native Zsh Tab completion and the existing Ctrl-G binding.
+if command -v zsh >/dev/null 2>&1; then
+  run_logged zsh -f -c '
+    fzf() {
+      printf "%s\n" "fzf-completion() { :; }" \
+        "zle -N fzf-completion" \
+        "fzf_default_completion=expand-or-complete" \
+        "bindkey \"^I\" fzf-completion"
+    }
+    bindkey "^G" send-break
+    source "$HOME/.shellrc/shellrc.d/76-fzf-completion.zsh"
+    [[ "$(bindkey "^I")" == *" expand-or-complete" ]] &&
+      [[ "$(bindkey "^G")" == *" send-break" ]]
+  '
+  pass "zsh fzf retains native Tab and existing Ctrl-G"
+fi
+
+# Fzf integration can be skipped independently of callable helpers.
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged env FZF_TEST_BIN="$test_root/fzf-bin" "$shell" -c '
+    source "$HOME/.shellrc/init"
+    pathprepend "$FZF_TEST_BIN"
+    unset TMUX SHELLRC_FZF_INTEGRATION_LOADED
+    SHELLRC_FZF_INTEGRATION=0
+    module_dir="$HOME/.shellrc/shellrc.d"
+    source "$module_dir/75-fzf.sh"
+    source "$module_dir/76-fzf-completion.$RUNNING_SHELL"
+    typeset -f _fzf_popup >/dev/null && [ -z "${SHELLRC_FZF_INTEGRATION_LOADED+x}" ]
+  '
+  pass "$shell fzf integration opt-out retains helpers"
+done
+
+# Isolate fasd/fzf discovery from real system installations.
+mkdir -p "$test_root/fasd-only" "$test_root/fzf-only" "$test_root/neither"
+mkdir -p "$test_root/target directory"
+cat > "$test_root/fasd-only/fasd" <<'FASD'
+#!/bin/sh
+case "$1" in
+  --init)
+    cat <<'INIT'
+fasd_cd() {
+  [ "$#" = 3 ] && [ "$1" = -d ] && [ "$2" = tr ] && [ "$3" = co ] || return 1
+  cd -- "$FASD_TEST_TARGET"
+}
+alias j='generated-j'
+alias v='generated-v'
+INIT
+    ;;
+  -Rdl) printf '%s\n' "$FASD_TEST_TARGET" ;;
+  -f) printf '%s\n' "$@" > "$FASD_TEST_LOG" ;;
+esac
+FASD
+printf '%s\n' '#!/bin/sh' 'while IFS= read -r line; do printf "%s\n" "$line"; done' > "$test_root/fzf-only/fzf"
+chmod +x "$test_root/fasd-only/fasd" "$test_root/fzf-only/fzf"
+ln -s "$(command -v dirname)" "$test_root/fasd-only/dirname"
+ln -s "$(command -v mkdir)" "$test_root/fasd-only/mkdir"
+ln -s "$(command -v cat)" "$test_root/fasd-only/cat"
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  for dependency_mode in neither fzf-only fasd-only both custom; do
+    run_logged env FASD_TEST_ROOT="$test_root" FASD_TEST_TARGET="$test_root/target directory" FASD_TEST_LOG="$test_root/fasd-args" FASD_TEST_MODE="$dependency_mode" "$shell" -c '
+      source "$HOME/.shellrc/init"
+      unalias j v 2>/dev/null || :
+      unset -f j v fasd_cd 2>/dev/null || :
+      unset _shellrc_fasd_j_owned _shellrc_fasd_v_owned
+      unset TMUX
+      case "$FASD_TEST_MODE" in
+        both|custom) PATH="$FASD_TEST_ROOT/fasd-only:$FASD_TEST_ROOT/fzf-only" ;;
+        *) PATH="$FASD_TEST_ROOT/$FASD_TEST_MODE" ;;
+      esac
+      if [ "$FASD_TEST_MODE" = custom ]; then
+        alias j="printf custom-j"
+        function v { printf "%s\n" custom-v; }
+      fi
+      source "$HOME/.shellrc/init.d/82-fasd-init.sh"
+      source "$HOME/.shellrc/shellrc.d/75-fzf.sh"
+      case "$FASD_TEST_MODE" in
+        neither|fzf-only)
+          if command -v j >/dev/null || command -v v >/dev/null; then exit 1; fi
+          ;;
+        fasd-only)
+          alias j >/dev/null && alias v >/dev/null || exit 1
+          eval "j tr co" || {
+            # Noninteractive Bash does not expand aliases by default.
+            fasd_cd -d tr co || exit 1
+          }
+          [ "$PWD" = "$FASD_TEST_TARGET" ] || exit 1
+          ;;
+        both)
+          typeset -f j >/dev/null && typeset -f v >/dev/null || exit 1
+          j tr co && [ "$PWD" = "$FASD_TEST_TARGET" ] || exit 1
+          cd "$HOME" || exit 1
+          j && [ "$PWD" = "$FASD_TEST_TARGET" ] || exit 1
+          EDITOR=vi
+          v tr co || exit 1
+          [ "$(cat "$FASD_TEST_LOG")" = "$(printf "%s\n" -f -e vi tr co)" ] || exit 1
+          ;;
+        custom)
+          case "$(alias j)" in *custom-j*) ;; *) exit 1 ;; esac
+          [ "$(v)" = custom-v ] || exit 1
+          ;;
+      esac
+    '
+    pass "$shell fasd/fzf dependency mode: $dependency_mode"
+  done
+done
+
+# Existing and lazily loaded completion definitions take precedence.
+run_logged bash --noprofile --norc -c '
+  module_dir="$HOME/.shellrc/shellrc.d"
+  BASH_COMPLETION_VERSINFO=(2 0)
+  _completion_loader() {
+    case "$1" in
+      git|ssh) complete -W "system-completion" "$1"; return 124 ;;
+    esac
+    return 1
+  }
+  source "$module_dir/02-shell-completion.bash"
+  complete -W "custom-completion" git
+  complete -W "custom-upto" upto
+  original_wordbreaks="$COMP_WORDBREAKS"
+  source "$module_dir/60-git-completion.bash"
+  source "$module_dir/60-ssh-completion.bash"
+  source "$module_dir/11-upto-completion.bash"
+  [[ "$(complete -p git)" == *custom-completion* ]] || exit 1
+  [[ "$(complete -p upto)" == *custom-upto* ]] || exit 1
+  if command -v ssh >/dev/null; then
+    [[ "$(complete -p ssh)" == *_shellrc_load_standard_completion* ]] || exit 1
+    _shellrc_load_standard_completion ssh "" "" || [ "$?" = 124 ] || exit 1
+    [[ "$(complete -p ssh)" == *system-completion* ]] || exit 1
+  fi
+  [ "$COMP_WORDBREAKS" = "$original_wordbreaks" ] || exit 1
+  if command -v git >/dev/null; then
+    complete -r git
+    source "$module_dir/60-git-completion.bash"
+    [[ "$(complete -p git)" == *_shellrc_load_standard_completion* ]] || exit 1
+    _shellrc_load_standard_completion git "" "" || [ "$?" = 124 ] || exit 1
+    [[ "$(complete -p git)" == *system-completion* ]] || exit 1
+  fi
+'
+pass "bash completion preserves existing and lazy system definitions"
+
+if command -v zsh >/dev/null 2>&1; then
+  run_logged zsh -f -c '
+    module_dir="$HOME/.shellrc/shellrc.d"
+    typeset -gA _comps
+    compdef() { _comps[$2]="$1"; }
+    _comps[upto]=_custom_upto
+    source "$module_dir/11-upto-completion.zsh"
+    [[ "$_comps[upto]" = _custom_upto ]] || exit 1
+    unset "_comps[upto]"
+    source "$module_dir/11-upto-completion.zsh"
+    [[ "$_comps[upto]" = _upto_zsh ]]
+  '
+  pass "zsh upto completion preserves existing registration"
+fi
+
+# History settings and hook registration; isolate all history writes.
+run_logged bash --noprofile --norc -c '
+  set -o history
+  HISTFILE="$HOME/.history-test"
+  HISTSIZE=500
+  HISTFILESIZE=500
+  unset HISTCONTROL HISTIGNORE SHELLRC_HISTORY
+  PROMPT_COMMAND="printf existing"
+  module="$HOME/.shellrc/shellrc.d/05-history.bash"
+  source "$module"
+  [ "$HISTSIZE" = 32768 ] && [ "$HISTFILESIZE" = 32768 ] || exit 1
+  [ "$HISTCONTROL" = erasedups:ignoreboth ] || exit 1
+  [ "$PROMPT_COMMAND" = "$(printf "%s\n" "printf existing" "history -a")" ] || exit 1
+  original="$PROMPT_COMMAND"
+  source "$module"
+  [ "$PROMPT_COMMAND" = "$original" ] && shopt -q histappend
+'
+pass "bash stock history and scalar hook idempotency"
+run_logged bash --noprofile --norc -c '
+  set -o history
+  HISTFILE="$HOME/.history-test"
+  HISTSIZE=80000
+  HISTFILESIZE=90000
+  HISTCONTROL=
+  unset SHELLRC_HISTORY
+  PROMPT_COMMAND=( "printf first" "printf second" )
+  module="$HOME/.shellrc/shellrc.d/05-history.bash"
+  source "$module"
+  source "$module"
+  [ "$HISTSIZE" = 80000 ] && [ "$HISTFILESIZE" = 90000 ] && [ -z "$HISTCONTROL" ] || exit 1
+  if (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then
+    [ "${#PROMPT_COMMAND[@]}" = 3 ] && [ "${PROMPT_COMMAND[0]}" = "printf first" ] &&
+      [ "${PROMPT_COMMAND[1]}" = "printf second" ] && [ "${PROMPT_COMMAND[2]}" = "history -a" ]
+  else
+    [ "${#PROMPT_COMMAND[@]}" = 2 ] && [ "${PROMPT_COMMAND[0]}" = "$(printf "%s\n" "printf first" "history -a")" ] &&
+      [ "${PROMPT_COMMAND[1]}" = "printf second" ]
+  fi
+'
+pass "bash custom history and array hook idempotency"
+run_logged bash --noprofile --norc -c '
+  set -o history
+  HISTFILE="$HOME/.history-test"
+  HISTSIZE=500
+  HISTFILESIZE=500
+  PROMPT_COMMAND=original
+  module="$HOME/.shellrc/shellrc.d/05-history.bash"
+  SHELLRC_HISTORY=0
+  source "$module"
+  [ "$HISTSIZE" = 500 ] && [ "$PROMPT_COMMAND" = original ] || exit 1
+  unset SHELLRC_HISTORY
+  HISTSIZE=0
+  source "$module"
+  [ "$HISTSIZE" = 0 ] && [ "$PROMPT_COMMAND" = original ] || exit 1
+  HISTSIZE=500
+  unset HISTFILE
+  source "$module"
+  [ "$HISTSIZE" = 500 ] && [ "$PROMPT_COMMAND" = original ]
+'
+pass "bash disabled history and opt-out"
+if command -v zsh >/dev/null 2>&1; then
+  run_logged zsh -f -c '
+    unset HISTFILE SHELLRC_HISTORY
+    HISTSIZE=30
+    SAVEHIST=0
+    unsetopt share_history inc_append_history_time
+    source "$HOME/.shellrc/shellrc.d/05-history.zsh"
+    [[ "$HISTFILE" = "$HOME/.zsh_history" && "$HISTSIZE" = 32768 && "$SAVEHIST" = 32768 &&
+       -o inc_append_history && ! -o share_history ]]
+  '
+  pass "zsh stock history and incremental persistence"
+  run_logged zsh -f -c '
+    HISTFILE="$HOME/.history-test-zsh"
+    HISTSIZE=90000
+    SAVEHIST=80000
+    unset SHELLRC_HISTORY
+    setopt share_history
+    unsetopt inc_append_history
+    source "$HOME/.shellrc/shellrc.d/05-history.zsh"
+    [[ "$HISTSIZE" = 90000 && "$SAVEHIST" = 80000 && -o share_history && ! -o inc_append_history ]]
+  '
+  pass "zsh custom history and sharing policy"
+  run_logged zsh -f -c '
+    HISTFILE="$HOME/.history-test-zsh"
+    HISTSIZE=30
+    SAVEHIST=0
+    unset SHELLRC_HISTORY
+    unsetopt inc_append_history
+    module="$HOME/.shellrc/shellrc.d/05-history.zsh"
+    source "$module"
+    [[ "$HISTSIZE" = 30 && "$SAVEHIST" = 0 && ! -o inc_append_history ]] || exit 1
+    unset HISTFILE
+    SHELLRC_HISTORY=0
+    source "$module"
+    [[ -z "${HISTFILE+x}" && "$HISTSIZE" = 30 && "$SAVEHIST" = 0 && ! -o inc_append_history ]]
+  '
+  pass "zsh disabled history and opt-out"
+fi
+
+# Editor selection respects explicit empty environment preferences and wrappers.
+mkdir -p "$test_root/editor-bin"
+printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$@"' > "$test_root/editor-bin/test-editor"
+chmod +x "$test_root/editor-bin/test-editor"
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged env EDITOR_TEST_BIN="$test_root/editor-bin" "$shell" -c '
+    source "$HOME/.shellrc/init"
+    pathprepend "$EDITOR_TEST_BIN"
+    module="$HOME/.shellrc/shellrc.d/22-edit.sh"
+    EDITOR=
+    VISUAL=
+    SHELLRC_EDITOR="test-editor --flag"
+    source "$module"
+    [ -z "$EDITOR" ] && [ -z "$VISUAL" ] || exit 1
+    [ "$(edit "file with spaces")" = "$(printf "%s\n" --flag "file with spaces")" ] || exit 1
+    unset -f edit
+    edit() { printf "%s\n" custom-editor; }
+    source "$module"
+    [ "$(edit)" = custom-editor ] || exit 1
+    unset -f edit
+    alias edit="custom-edit"
+    source "$module"
+    alias edit | command grep -q custom-edit || exit 1
+    if typeset -f edit >/dev/null 2>&1; then exit 1; fi
+  '
+  pass "$shell editor preferences and wrapper ownership"
+done
+
+# Locale selection uses one discovery command and respects explicit overrides.
+mkdir -p "$test_root/locale-bin"
+cat > "$test_root/locale-bin/locale" <<'LOCALE'
+#!/bin/sh
+printf 'call\n' >> "$LOCALE_TEST_LOG"
+printf '%s\n' C C.utf8 en_US.utf8
+LOCALE
+chmod +x "$test_root/locale-bin/locale"
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged env LOCALE_TEST_BIN="$test_root/locale-bin" LOCALE_TEST_LOG="$test_root/locale-$shell.log" "$shell" -c '
+    source "$HOME/.shellrc/init"
+    pathprepend "$LOCALE_TEST_BIN"
+    module="$HOME/.shellrc/shellrc.d/07-exports.sh"
+    unset LC_ALL LC_CTYPE MANPAGER
+    LANG=C
+    source "$module"
+    [ "$LANG" = en_US.utf8 ] && [ "$MANPAGER" = "less -X" ] || exit 1
+    LANG=C.UTF-8
+    MANPAGER=custom
+    source "$module"
+    [ "$LANG" = C.UTF-8 ] && [ "$MANPAGER" = custom ] || exit 1
+    LC_ALL=C
+    LANG=C
+    MANPAGER=
+    source "$module"
+    [ "$LANG" = C ] && [ -z "$MANPAGER" ] || exit 1
+    unset LC_ALL
+    LC_CTYPE=C
+    source "$module"
+    [ "$LANG" = C ] && [ "$(cat "$LOCALE_TEST_LOG")" = call ]
+  '
+  pass "$shell locale and pager defaults preserve overrides"
+done
+run_logged bash --noprofile --norc -c '
+  module="$HOME/.shellrc/shellrc.d/05-history.bash"
+  set -o history
+  HISTFILE="$HOME/.history-test"
+  HISTSIZE=500
+  HISTFILESIZE=500
+  unset HISTIGNORE SHELLRC_HISTORY
+  source "$module"
+  [ "$HISTIGNORE" = "ls:cd:cd -:pwd:exit:date:* --help" ] || exit 1
+  HISTIGNORE=custom
+  source "$module"
+  [ "$HISTIGNORE" = custom ] || exit 1
+  HISTIGNORE=
+  source "$module"
+  [ -z "$HISTIGNORE" ]
+'
+pass "bash history exclusions preserve existing values"
+
+# Stub executable commands so wrapper tests never invoke real sudo or mount.
+mkdir -p "$test_root/wrapper-bin"
+for executable in sudo mount prename column; do
+  printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$@"' > "$test_root/wrapper-bin/$executable"
+  chmod +x "$test_root/wrapper-bin/$executable"
+done
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged env WRAPPER_BIN="$test_root/wrapper-bin" "$shell" -c '
+    source "$HOME/.shellrc/init"
+    pathprepend "$WRAPPER_BIN"
+    unset SHELLRC_SUDO_PRESERVE_ENV
+    source "$HOME/.shellrc/shellrc.d/99-sudo.sh"
+    expected="$(printf "%s\n" --preserve-env=TMUX,SSH_AUTH_SOCK -u test "argument with spaces")"
+    [ "$(sudo -u test "argument with spaces")" = "$expected" ] || exit 1
+    unset -f sudo
+    SHELLRC_SUDO_PRESERVE_ENV=0
+    source "$HOME/.shellrc/shellrc.d/99-sudo.sh"
+    if typeset -f sudo >/dev/null 2>&1; then exit 1; fi
+    SHELLRC_SUDO_PRESERVE_ENV=1
+    sudo() { printf "%s\n" custom-sudo; }
+    source "$HOME/.shellrc/shellrc.d/99-sudo.sh"
+    [ "$(sudo)" = custom-sudo ] || exit 1
+    unset -f sudo
+    alias sudo="custom-sudo"
+    source "$HOME/.shellrc/shellrc.d/99-sudo.sh"
+    alias sudo | command grep -q custom-sudo || exit 1
+    if typeset -f sudo >/dev/null 2>&1; then exit 1; fi
+    source "$HOME/.shellrc/shellrc.d/80-rename-alias.sh"
+    alias rename | command grep -q prename || exit 1
+    alias rename="custom-rename"
+    source "$HOME/.shellrc/shellrc.d/80-rename-alias.sh"
+    alias rename | command grep -q custom-rename
+  '
+  pass "$shell sudo opt-out and command replacement ownership"
+done
+run_logged env WRAPPER_BIN="$test_root/wrapper-bin" bash --noprofile --norc -c '
+  source "$HOME/.shellrc/init"
+  pathprepend "$WRAPPER_BIN"
+  source "$HOME/.shellrc/shellrc.d/80-system-aliases.bash"
+  [ "$(mount "argument with spaces")" = "argument with spaces" ] || exit 1
+  [ "$(mount)" = -t ] || exit 1
+  unset -f mount
+  mount() { printf "%s\n" custom-mount; }
+  source "$HOME/.shellrc/shellrc.d/80-system-aliases.bash"
+  [ "$(mount)" = custom-mount ] || exit 1
+  unset -f mount
+  alias mount="custom-mount"
+  source "$HOME/.shellrc/shellrc.d/80-system-aliases.bash"
+  alias mount | command grep -q custom-mount || exit 1
+  if typeset -f mount >/dev/null 2>&1; then exit 1; fi
+  unalias mount
+  PATH=/nonexistent
+  source "$HOME/.shellrc/shellrc.d/80-system-aliases.bash"
+  if typeset -f mount >/dev/null 2>&1; then exit 1; fi
+'
+pass "bash mount wrapper preserves ownership and requires dependencies"
+
+# Convenience aliases should not overwrite user aliases or functions.
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged "$shell" -c '
+    source "$HOME/.shellrc/init"
+    alias dt="custom-date"
+    json() { printf "%s\n" custom-json; }
+    alias GET="custom-get"
+    alias dkl="custom-docker"
+    source "$HOME/.shellrc/shellrc.d/65-date-aliases.sh"
+    source "$HOME/.shellrc/shellrc.d/70-docker.sh"
+    source "$HOME/.shellrc/shellrc.d/81-http-aliases.sh"
+    alias dt | command grep -q custom-date || exit 1
+    alias dkl | command grep -q custom-docker || exit 1
+    alias GET | command grep -q custom-get || exit 1
+    [ "$(json)" = custom-json ] || exit 1
+    if alias json >/dev/null 2>&1; then exit 1; fi
+    alias epoch >/dev/null && alias dcu >/dev/null && alias HEAD >/dev/null
+  '
+  pass "$shell convenience aliases preserve user definitions"
+done
+run_logged bash --noprofile --norc -c '
+  source "$HOME/.shellrc/init"
+  alias -- -="custom-back"
+  source "$HOME/.shellrc/shellrc.d/80-cd-aliases.bash"
+  alias -- - | command grep -q custom-back || exit 1
+  unalias -- -
+  source "$HOME/.shellrc/shellrc.d/80-cd-aliases.bash"
+  alias -- - | command grep -q "cd -"
+'
+pass "bash default alias supports dash names"
+
+# Progressive alias and color defaults.
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  run_logged "$shell" -c '
+    source "$HOME/.shellrc/init"
+    alias ls="custom-list"
+    grep() { printf "%s\n" custom-grep; }
+    LS_COLORS=
+    CLICOLOR=0
+    unset NO_COLOR
+    source "$HOME/.shellrc/shellrc.d/05-enable-colors.sh"
+    [ -z "$LS_COLORS" ] && [ "$CLICOLOR" = 0 ] || exit 1
+    alias ls | command grep -q custom-list || exit 1
+    [ "$(grep)" = custom-grep ] || exit 1
+    if alias grep >/dev/null 2>&1; then exit 1; fi
+    _shellrc_default_alias custom_test "printf test"
+    alias custom_test >/dev/null || exit 1
+    _shellrc_default_alias custom_test "printf changed"
+    alias custom_test | command grep -q "printf test"
+  '
+  pass "$shell preserves existing color settings, aliases and functions"
+  run_logged "$shell" -c '
+    source "$HOME/.shellrc/init"
+    unset LS_COLORS CLICOLOR
+    NO_COLOR=1
+    source "$HOME/.shellrc/shellrc.d/05-enable-colors.sh"
+    [ -z "${LS_COLORS+x}${CLICOLOR+x}" ] || exit 1
+    [ -z "$_shellrc_ls_color_option" ] || exit 1
+    alias ls | command grep -q "ls -F" || exit 1
+    if alias grep >/dev/null 2>&1; then exit 1; fi
+    source "$HOME/.shellrc/shellrc.d/80-ls-aliases.bash"
+    alias ll | command grep -q "ls -alF"
+  '
+  pass "$shell NO_COLOR does not introduce color options"
+done
+
+run_logged bash --noprofile --norc -c '
+  source "$HOME/.shellrc/init"
+  unset NO_COLOR
+  source "$HOME/.shellrc/shellrc.d/05-enable-colors.sh"
+  source "$HOME/.shellrc/shellrc.d/80-ls-aliases.bash"
+  case "$_shellrc_ls_color_option" in
+    --color=auto|-G) alias ll | command grep -q -- "$_shellrc_ls_color_option" ;;
+    "") alias ll | command grep -q "ls -alF" ;;
+    *) exit 1 ;;
+  esac
+'
+pass "bash listing aliases reuse detected color support"
+
+# Verify shell defaults and opt-outs in independent interactive shells.
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  # Bash 5.2.37 can segfault on set -o vi/emacs in interactive -c mode.
+  # Feed commands through the interactive reader instead for these tests.
+  run_editing_test() {
+    if [[ "$shell" == bash ]]; then
+      run_logged bash --noprofile --norc -i <<< "$1"$'\nexit $?'
+    else
+      run_logged zsh -f -ic "$1" </dev/null
+    fi
+  }
+  run_editing_test '
+    unset SHELLRC_UMASK SHELLRC_EMACS_MODE
+    umask 077
+    set -o vi
+    source "$HOME/.shellrc/init"
+    shellrc_load_features
+    case "$(umask)" in 022|0022) ;; *) exit 1 ;; esac
+    if [ "$RUNNING_SHELL" = bash ]; then
+      shopt -oq emacs
+    else
+      [[ -o emacs ]]
+    fi
+  '
+  pass "$shell default umask and emacs editing mode"
+  run_editing_test '
+    source "$HOME/.shellrc/init"
+    umask 077
+    set -o vi
+    SHELLRC_UMASK=
+    SHELLRC_EMACS_MODE=0
+    shellrc_load_features
+    case "$(umask)" in 077|0077) ;; *) exit 1 ;; esac
+    if [ "$RUNNING_SHELL" = bash ]; then
+      shopt -oq vi
+    else
+      [[ -o vi ]]
+    fi
+  '
+  pass "$shell preserves umask and vi editing when configured"
+  run_editing_test '
+    source "$HOME/.shellrc/init"
+    SHELLRC_UMASK=027
+    shellrc_load_features
+    case "$(umask)" in 027|0027) ;; *) exit 1 ;; esac
+  '
+  pass "$shell custom umask"
+done
+
+# Exercise the public API without the managed startup files.
+printf '%s\n' 'SHELLRC_API_FEATURE_COUNT=$((${SHELLRC_API_FEATURE_COUNT:-0} + 1))' 'shellrc_load_features' 'shellrc_load' 'shellrc_login' > "$HOME/.shellrc/local.d/99-api-test.sh"
+printf '%s\n' 'SHELLRC_API_LOGIN_COUNT=$((${SHELLRC_API_LOGIN_COUNT:-0} + 1))' 'SHELLRC_API_LOGIN_OVERRIDE=${SHELLRC_API_OVERRIDE:-unset}' 'shellrc_load' 'shellrc_login' > "$HOME/.shellrc/login.d/99-api-test.sh"
+for shell in bash zsh; do
+  if ! command -v "$shell" >/dev/null 2>&1; then
+    printf 'SKIP: %s public initialization API (not installed)\n' "$shell"
+    skipped=$((skipped + 1))
+    continue
+  fi
+  case "$shell" in
+    bash) startup_command=(bash --noprofile --norc -ic) ;;
+    zsh) startup_command=(zsh -f -ic) ;;
+  esac
+  run_logged "${startup_command[@]}" '
+    source "$HOME/.shellrc/init"
+    [ -z "$SHELLRC_API_FEATURE_COUNT" ] && [ -z "$SHELLRC_API_LOGIN_COUNT" ] || exit 1
+    shellrc_load
+    source "$HOME/.shellrc/init"
+    shellrc_load_features
+    shellrc_login
+    shellrc_load
+    [ "$SHELLRC_API_FEATURE_COUNT" = 1 ] && [ "$SHELLRC_API_LOGIN_COUNT" = 1 ] &&
+    [ "$_shellrc_features_state" = ready ] && [ "$_shellrc_login_state" = ready ]
+  ' </dev/null
+  pass "$shell public API combined and repeated initialization"
+
+  run_logged "${startup_command[@]}" '
+    source "$HOME/.shellrc/init"
+    shellrc_load_features
+    shellrc_load_features
+    [ "$SHELLRC_API_FEATURE_COUNT" = 1 ] && [ -z "$SHELLRC_API_LOGIN_COUNT" ] || exit 1
+    SHELLRC_API_OVERRIDE=custom
+    shellrc_login
+    shellrc_load
+    [ "$SHELLRC_API_FEATURE_COUNT" = 1 ] && [ "$SHELLRC_API_LOGIN_COUNT" = 1 ] &&
+    [ "$SHELLRC_API_LOGIN_OVERRIDE" = custom ]
+  ' </dev/null
+  pass "$shell public API split initialization"
+
+  run_logged "${startup_command[@]}" '
+    source "$HOME/.shellrc/init"
+    shellrc_login
+    shellrc_load
+    [ "$SHELLRC_API_FEATURE_COUNT" = 1 ] && [ "$SHELLRC_API_LOGIN_COUNT" = 1 ]
+  ' </dev/null
+  pass "$shell public API login loads features"
+done
+rm -f "$HOME/.shellrc/local.d/99-api-test.sh" "$HOME/.shellrc/login.d/99-api-test.sh"
+
+# Repeat the minimal installation in a HOME containing spaces. Use a fresh
+# checkout rather than carrying over test fixtures from the first HOME.
+(
+  export HOME="$test_root/home with spaces"
+  mkdir -p "$HOME/.shellrc/dotfiles"
+  (cd "$repository_path" && tar --exclude=.git -cf - .) | (cd "$HOME/.shellrc/dotfiles" && tar -xf -)
+  cd "$HOME/.shellrc/dotfiles"
+  bash install --minimal </dev/null
+  check_links
+  mkdir -p "$HOME/.shellrc/local.d/nested directory"
+  printf '%s\n' 'SHELLRC_WHITESPACE_TEST=loaded' > "$HOME/.shellrc/local.d/nested directory/90-test module.sh"
+) >"$test_root/current.log" 2>&1 || fail "Minimal installation with spaces in HOME"
+pass "minimal installation with spaces in HOME"
+
+for shell in bash zsh; do
+  if ! command -v "$shell" >/dev/null 2>&1; then
+    printf 'SKIP: %s whitespace startup (not installed)\n' "$shell"
+    skipped=$((skipped + 1))
+    continue
+  fi
+  for startup_flags in -ic -lic; do
+    # Some system /etc/profile scripts overwrite HOME during login startup.
+    # For bash, exercise the actual managed login profile with --noprofile
+    # so system-level policy cannot redirect the test to the real HOME.
+    if [[ "$shell" == bash && "$startup_flags" == -lic ]]; then
+      run_logged env HOME="$test_root/home with spaces" bash --noprofile --norc -lic '
+        source "$HOME/.bash_profile"
+        [ "$SHELLRC_WHITESPACE_TEST" = loaded ] &&
+        command -v pathprepend >/dev/null &&
+        case ":$PATH:" in *":$HOME/.shellrc/bin:"*) true ;; *) false ;; esac
+      ' </dev/null
+    else
+      run_logged env HOME="$test_root/home with spaces" "$shell" "$startup_flags" '
+        [ "$SHELLRC_WHITESPACE_TEST" = loaded ] &&
+        command -v pathprepend >/dev/null &&
+        case ":$PATH:" in *":$HOME/.shellrc/bin:"*) true ;; *) false ;; esac
+      ' </dev/null
+    fi
+    pass "$shell $startup_flags startup with spaces in HOME"
+  done
+done
+printf '\nResults: %s passed, 0 failed, %s skipped\n' "$passed" "$skipped"
+ <<< "$result" || exit 1
+  if grep -q '192.168.1.1' <<< "$result"; then exit 1; fi
   if grep -q 'ipinfo.io' "$MYIP_TEST_LOG"; then exit 1; fi
   export MYIP_SOURCE='192.0.2.4 empty.test'
   if PATH="$test_root/myip-tools" /bin/sh bin/myip >/dev/null 2>&1; then exit 1; fi

@@ -7,9 +7,8 @@
 # literal IP addresses; only optional IPInfo enrichment uses system DNS.
 #
 # Functions that need temporary variables run in subshells. Command-line
-# settings are shared, but lookup data
-# is passed as arguments. Successful lookups return five fields:
-#   ADDRESS HOST ENDPOINT MILLISECONDS CLIENT
+# settings are shared, but lookup data is passed as arguments.
+# Successful lookups return: ADDRESS HOST ENDPOINT CLIENT
 # A dash represents unavailable metadata. Debug messages go to stderr.
 
 # --- Configuration and common helpers ---------------------------------
@@ -60,7 +59,7 @@ looks_like_address() {
 # --- Network transports ------------------------------------------------
 #
 # Each transport accepts a family, endpoint and hostname. It returns
-# three fields: ADDRESS REMOTE_ENDPOINT MILLISECONDS.
+# the observed public address. The literal endpoint is already known.
 # The caller validates the address and adds the service and client names.
 
 http_url() {
@@ -86,21 +85,15 @@ fetch_curl() (
   url="$(http_url "$endpoint")"
 
   # Bound HTTP attempts so an unreachable source does not delay fallback.
-  # curl appends connection metadata as the final line, after the body.
+  # Append the status so redirects and empty bodies can be rejected.
   response="$(run_request curl -q "-$family" -fsS \
     --max-time 2 \
     --noproxy '*' \
     -H "Host: $hostname" \
-    -w '\n%{remote_ip} %{time_total} %{http_code}\n' \
+    -w '\n%{http_code}\n' \
     "$url")" || return 1
 
-  metadata="$(printf '%s\n' "$response" | awk '
-    END { printf "%s %d %s", $1, $2 * 1000, $3 }
-  ')"
-
-  read -r remote_endpoint elapsed_ms http_status <<EOF
-$metadata
-EOF
+  http_status="$(printf '%s\n' "$response" | awk 'END { print $1 }')"
 
   case "$http_status" in
     2??) ;;
@@ -114,7 +107,7 @@ EOF
 $response
 EOF
 
-  printf '%s %s %s\n' "${address:--}" "${remote_endpoint:--}" "${elapsed_ms:--}"
+  printf '%s\n' "$address"
 )
 
 dns_record_type() {
@@ -170,7 +163,7 @@ fetch_nslookup() (
   answers="$(printf '%s\n' "$response" | nslookup_answer_records)"
   address="$(printf '%s\n' "$answers" | first_dns_address "$family")" || return 1
 
-  printf '%s %s -\n' "$address" "$endpoint"
+  printf '%s\n' "$address"
 )
 
 # --- Lookup orchestration ----------------------------------------------
@@ -183,7 +176,7 @@ transport_protocol() {
 }
 
 # The only place that knows about the individual transport functions.
-# Its result is the five-field record consumed by the output functions.
+# Its result is the four-field record consumed by the output functions.
 query_endpoint() (
   transport="$1"
   family="$2"
@@ -193,23 +186,18 @@ query_endpoint() (
   debug_message "[IPv$family] Trying $endpoint ($hostname; $transport)"
 
   # Transport names come exclusively from detect_transports, not user input.
-  if ! result="$("fetch_$transport" "$family" "$endpoint" "$hostname")"; then
+  if ! address="$("fetch_$transport" "$family" "$endpoint" "$hostname")"; then
     debug_message "[IPv$family] $transport failed for $endpoint"
     return 1
   fi
-
-  read -r address remote_endpoint elapsed_ms <<EOF
-$result
-EOF
 
   if ! looks_like_address "$family" "$address"; then
     debug_message "[IPv$family] $endpoint returned a non-address response"
     return 1
   fi
 
-  debug_message "[IPv$family] $address from $hostname ($transport, $elapsed_ms ms)"
-  printf '%s %s %s %s %s\n' \
-    "$address" "$hostname" "$remote_endpoint" "$elapsed_ms" "$transport"
+  debug_message "[IPv$family] $address from $hostname ($transport)"
+  printf '%s %s %s %s\n' "$address" "$hostname" "$endpoint" "$transport"
 )
 
 # Try the literal endpoints that match this client's protocol and family.
@@ -253,112 +241,68 @@ lookup_address() (
 
 # --- Routing and connection diagnostics --------------------------------
 
-# Route metadata describes the path to the lookup endpoint, not every
-# possible destination. BSD ifconfig can only estimate the source IP.
+# Report only the interface and source address selected for the endpoint.
+# This is a route estimate, not proof of the path a packet actually took.
 linux_egress_route() {
   ip "-$1" route get "$2" 2>/dev/null | awk '
     {
       for (i = 1; i < NF; i++) {
         if ($i == "dev") device = $(i + 1)
         if ($i == "src") source = $(i + 1)
-        if ($i == "via") gateway = $(i + 1)
       }
     }
 
-    END {
-      print (device ? device : "-"),
-            (source ? source : "-"),
-            (gateway ? gateway : "-")
-    }
+    END { print (device ? device : "-"), (source ? source : "-") }
   '
 }
 
-# macOS and BSD route(8) report the device and gateway, but not
-# necessarily the source address. The first non-link-local address on
-# the interface is only an estimate of the actual source.
-bsd_source_address() {
-  command -v ifconfig >/dev/null 2>&1 || return 0
-  [ -n "$1" ] || return 0
-
-  ifconfig "$1" 2>/dev/null | awk -v address_type="$2" '
-    $1 == address_type && $2 !~ /^fe80/ {
-      sub(/%.*/, "", $2)
-      print $2
-      exit
-    }
-  '
-}
-
+# BSD route reports the interface, but not necessarily the source address.
+# Do not guess an address from the interface configuration.
 bsd_egress_route() (
   family="$1"
   endpoint="$2"
 
   if [ "$family" = 6 ]; then
-    address_type=inet6
-    routing="$(route -n get -inet6 "$endpoint" 2>/dev/null)"
+    route -n get -inet6 "$endpoint" 2>/dev/null
   else
-    address_type=inet
-    routing="$(route -n get "$endpoint" 2>/dev/null)"
-  fi
-
-  device="$(printf '%s\n' "$routing" | awk '/interface:/ {print $2; exit}')"
-  gateway="$(printf '%s\n' "$routing" | awk '/gateway:/ {print $2; exit}')"
-  local_address="$(bsd_source_address "$device" "$address_type")"
-
-  printf '%s %s %s\n' "${device:--}" "${local_address:--}" "${gateway:--}"
+    route -n get "$endpoint" 2>/dev/null
+  fi | awk '
+    /interface:/ { device = $2 }
+    END { print (device ? device : "-"), "-" }
+  '
 )
 
 lookup_egress_route() {
-  if [ "$2" = - ]; then
-    printf '%s\n' '- - -'
-    return
-  fi
-
   if command -v ip >/dev/null 2>&1; then
     linux_egress_route "$@"
-    return
-  fi
-
-  if command -v route >/dev/null 2>&1; then
+  elif command -v route >/dev/null 2>&1; then
     bsd_egress_route "$@"
-    return
+  else
+    printf '%s\n' '- -'
   fi
-
-  printf '%s\n' '- - -'
 }
 
-# Private or shared addresses suggest possible upstream NAT, not proof
-# of how many translation layers exist. IPv6 strings may also differ
-# merely because the same address has several textual forms.
-describe_connection() (
-  family="$1"
-  local_address="$2"
-  public_address="$3"
+# These labels describe the addresses, not NAT behavior or reachability.
+# IPv6 textual representations may differ even when the addresses match.
+address_relationship() (
+  local_address="$1"
+  public_address="$2"
 
-  if [ "$local_address" = - ]; then
-    printf 'Unknown\n'
-    return
-  fi
+  case "$local_address" in
+    -|'') printf 'unknown\n'; return ;;
+  esac
 
   if [ "$local_address" = "$public_address" ]; then
-    printf 'Direct (addresses match)\n'
-    return
-  fi
-
-  if [ "$family" = 6 ]; then
-    printf 'Addresses differ (source selection or translation possible)\n'
+    printf 'match\n'
     return
   fi
 
   case "$local_address" in
-    10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*)
-      printf 'Private address / NAT likely\n'
-      ;;
-    100.6[4-9].*|100.[7-9][0-9].*|100.1[01][0-9].*|100.12[0-7].*)
-      printf 'Shared address / CGNAT possible\n'
+    10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*|[fF][cCdD]*:*)
+      printf 'private\n'
       ;;
     *)
-      printf 'Addresses differ / translation possible\n'
+      printf 'differs\n'
       ;;
   esac
 )
@@ -390,66 +334,35 @@ lookup_ipinfo() (
     else empty end' 2>/dev/null | awk -F '\t' '{printf "  %-17s %s\n", $1 ":", $2}'
 )
 
-print_route_details() (
-  family="$1"
-  address="$2"
-  endpoint="$3"
-
-  routing="$(lookup_egress_route "$family" "$endpoint")"
-  read -r device local_address gateway <<EOF
-$routing
-EOF
-
-  print_field 'Local address' "$local_address"
-  print_field Interface "$device"
-  print_field Gateway "$gateway"
-
-  connection="$(describe_connection "$family" "$local_address" "$address")"
-  print_field Connection "$connection"
-
-  case "$device" in
-    wg*|tun*|tap*|utun*|ipsec*)
-      print_field Tunnel 'Interface name suggests a tunnel'
-      ;;
-  esac
-)
-
-print_lookup_details() (
-  hostname="$1"
-  endpoint="$2"
-  elapsed_ms="$3"
-  transport="$4"
-
-  print_field 'Lookup service' "$hostname"
-  print_field 'Lookup endpoint' "$endpoint"
-  print_field Transport "$transport"
-
-  case "$transport" in
-    nslookup)
-      print_field Note 'DNS observation; interception may affect result'
-      ;;
-  esac
-
-  if [ "$elapsed_ms" != - ]; then
-    print_field 'Response time' "$elapsed_ms ms"
-  fi
-)
-
+# One line per address family; omit unavailable route information.
 print_address_details() (
   family="$1"
   address="$2"
   hostname="$3"
   endpoint="$4"
-  elapsed_ms="$5"
-  transport="$6"
+  transport="$5"
 
-  print_field 'Public address' "$address"
-  print_route_details "$family" "$address" "$endpoint"
+  routing="$(lookup_egress_route "$family" "$endpoint")"
+  read -r device local_address <<EOF
+$routing
+EOF
 
-  # Basic verbose output must remain independent of DNS and TLS.
+  relationship="$(address_relationship "$local_address" "$address")"
+  printf 'v%s  %-39s  %-7s' "$family" "$address" "$relationship"
+
+  [ "$device" = - ] || printf '  %s' "$device"
+  [ "$local_address" = - ] || printf '  %s' "$local_address"
+  printf '\n'
+
   [ "$verbosity" -ge 2 ] || return 0
 
-  print_lookup_details "$hostname" "$endpoint" "$elapsed_ms" "$transport"
+  print_field 'Lookup service' "$hostname"
+  print_field 'Lookup endpoint' "$endpoint"
+  print_field Transport "$transport"
+
+  if [ "$transport" = nslookup ]; then
+    print_field Note 'DNS observation; interception may affect result'
+  fi
 
   info="$(lookup_ipinfo "$address")"
   if [ -n "$info" ]; then
@@ -465,7 +378,7 @@ Usage: myip [-4] [-6] [-v|-vv] [--debug]
 
 Print the public IPv4 address without relying on system DNS, TLS or proxies.
   -4, -6         Select address families
-  -v             Routing diagnostics; defaults to both families
+  -v             Compact address and interface details; defaults to both families
   -vv            Also show lookup and optional IPInfo details
   --debug        Trace endpoint attempts to stderr
 
@@ -528,7 +441,7 @@ detect_transports() {
 
 print_lookup_failure() {
   if [ "$verbosity" -gt 0 ]; then
-    printf '  No response\n'
+    printf 'v%s  No response\n' "$1"
   else
     printf 'myip: no IPv%s answer\n' "$1" >&2
   fi
@@ -537,16 +450,12 @@ print_lookup_failure() {
 lookup_and_print() (
   family="$1"
 
-  if [ "$verbosity" -gt 0 ]; then
-    printf 'IPv%s\n' "$family"
-  fi
-
   if ! result="$(lookup_address "$family")"; then
     print_lookup_failure "$family"
     return 1
   fi
 
-  read -r address hostname endpoint elapsed_ms transport <<EOF
+  read -r address hostname endpoint transport <<EOF
 $result
 EOF
 
@@ -554,7 +463,7 @@ EOF
     printf '%s\n' "$address"
   else
     print_address_details "$family" "$address" "$hostname" \
-      "$endpoint" "$elapsed_ms" "$transport"
+      "$endpoint" "$transport"
   fi
 
   return 0
