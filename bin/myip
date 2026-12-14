@@ -12,6 +12,8 @@ sources() {
 104.16.184.241 icanhazip.com
 2606:4700::6810:b8f1 icanhazip.com
 2606:4700::6810:b9f1 icanhazip.com
+208.67.222.222 myip.opendns.com dns
+2620:0:ccc::2 myip.opendns.com dns
 SOURCES
 }
 
@@ -20,89 +22,129 @@ debug() {
   printf '%s\n' "$*" >&2
 }
 
-fetch() {
-  if [ "$client" = curl ]; then
-    curl -q "-$1" -fsS --max-time "$timeout" --noproxy '*' \
-      -H "Host: $3" -w '\n%{remote_ip} %{time_total} %{http_code}\n' "$2"
-  else
-    wget_family_option="-$1"
-    if [ "$wget_family_supported" = 0 ]; then
-      [ "$lookup_mode" != dns ] || return 1
-      wget_family_option=
-    fi
-    # GNU wget and BusyBox differ in supported options. WGETRC=/dev/null
-    # also suppresses the user's startup file on older GNU versions.
-    # Without a redirect-disable option we cannot guarantee literal-only HTTP.
-    [ -n "$wget_redirect_option" ] || return 1
-    WGETRC=/dev/null wget $wget_family_option $wget_no_config -q -T "$timeout" -t 1 \
-      ${wget_redirect_option:-} --no-proxy -O - --header="Host: $3" "$2"
-  fi
-}
-
+# All transports return ADDRESS HOST ENDPOINT MILLISECONDS CLIENT.
+# HTTP and direct DNS use literal endpoints; hostname fallback is opt-in.
 address_like() {
   case "$1:$2" in
-    4:*) case "$2" in ''|*[!0-9.]* ) return 1 ;; *.*) return 0 ;; esac ;;
+    4:*) case "$2" in ''|*[!0-9.]*) return 1 ;; *.*) return 0 ;; esac ;;
     6:*) case "$2" in ''|*[!0-9a-fA-F.:]*) return 1 ;; *:*) return 0 ;; esac ;;
   esac
   return 1
 }
 
-try_endpoint() {
-  # Subshell isolates attempt state from the caller.
-  (
-    family="$1" endpoint="$2" host="$3" lookup_mode="$4"
-    url="http://$endpoint/"
-    case "$endpoint" in *:*) url="http://[$endpoint]/" ;; esac
-    debug "[IPv$family] Trying $endpoint ($host; $lookup_mode)"
-    response="$(fetch "$family" "$url" "$host" 2>&1)"
-    fetch_result=$?
-    if [ "$fetch_result" -ne 0 ]; then
-      debug "[IPv$family] $endpoint failed (exit $fetch_result): $response"
-      return 1
-    fi
-    answer="$(printf '%s\n' "$response" | awk 'NR == 1 {print $1}')"
-    if ! address_like "$family" "$answer"; then
-      debug "[IPv$family] $endpoint returned a non-address response"
-      return 1
-    fi
-    remote="$endpoint" elapsed=- http_code=-
-    if [ "$client" = curl ]; then
-      metadata="$(printf '%s\n' "$response" | awk 'END {printf "%s %d %s", $1, $2 * 1000, $3}')"
-      read -r remote elapsed http_code <<EOF
+fetch_http() (
+  url="http://$endpoint/"
+  case "$endpoint" in *:*) url="http://[$endpoint]/" ;; esac
+  if [ "$transport" = curl ]; then
+    response="$(curl -q "-$family" -fsS --max-time "$timeout" --noproxy '*' \
+      -H "Host: $host" -w '\n%{remote_ip} %{time_total} %{http_code}\n' "$url" 2>&1)" ||
+      { debug "$response"; return 1; }
+    metadata="$(printf '%s\n' "$response" | awk 'END {printf "%s %d %s", $1, $2 * 1000, $3}')"
+    read -r remote elapsed http_code <<EOF
 $metadata
 EOF
-      case "$http_code" in 2??) ;; *) debug "[IPv$family] HTTP $http_code rejected"; return 1 ;; esac
-    elif [ "$lookup_mode" = dns ]; then
-      remote=-
+    case "$http_code" in 2??) ;; *) debug "HTTP $http_code rejected"; return 1 ;; esac
+  else
+    # Refuse wget variants that cannot disable redirects.
+    [ -n "$wget_redirect_option" ] || return 1
+    family_option="-$family"
+    if [ "$wget_family_supported" = 0 ]; then
+      [ "$lookup_mode" != hostname ] || return 1
+      family_option=
     fi
-    debug "[IPv$family] $answer from $host (HTTP $http_code, $elapsed ms)"
-    printf '%s %s %s %s\n' "$answer" "$host" "$remote" "$elapsed"
-  )
+    response="$(WGETRC=/dev/null wget $family_option $wget_no_config -q -T "$timeout" -t 1 \
+      "$wget_redirect_option" --no-proxy -O - --header="Host: $host" "$url" 2>&1)" ||
+      { debug "$response"; return 1; }
+    remote="$endpoint" elapsed=-
+    [ "$lookup_mode" != hostname ] || remote=-
+  fi
+  answer="$(printf '%s\n' "$response" | awk 'NR == 1 {print $1}')"
+  emit_answer "$answer" "$remote" "$elapsed"
+)
+
+# nslookup prints the resolver's address before the answer. Ignore that
+# section completely, and only read address records following Name:.
+fetch_dns() (
+  record_type=A
+  [ "$family" != 6 ] || record_type=AAAA
+  case "$transport" in
+    dig)
+      response="$(dig -r "-$family" +short "+time=$timeout" +tries=1 \
+        "@$endpoint" "$host." "$record_type" 2>&1)" ||
+        { debug "$response"; return 1; }
+      ;;
+    nslookup)
+      # BusyBox lacks GNU/BIND's timeout options on some builds. An
+      # external timeout bounds the whole request when available.
+      if command -v timeout >/dev/null 2>&1; then
+        set -- timeout "$timeout" nslookup "-type=$record_type" "$host." "$endpoint"
+      else
+        set -- nslookup "-timeout=$timeout" -retry=1 "-type=$record_type" "$host." "$endpoint"
+      fi
+      response="$("$@" 2>&1)" || { debug "$response"; return 1; }
+      response="$(printf '%s\n' "$response" | awk '
+        /^Name:[[:space:]]/ {answer=1; next}
+        answer && /^Address([[:space:]]+[0-9]+)?:[[:space:]]/ {
+          sub(/^Address([[:space:]]+[0-9]+)?:[[:space:]]*/, "")
+          print $1
+        }')"
+      ;;
+  esac
+  while read -r answer extra; do
+    [ -z "$extra" ] || continue
+    emit_answer "$answer" "$endpoint" - && return 0
+  done <<EOF
+$response
+EOF
+  return 1
+)
+
+emit_answer() {
+  if ! address_like "$family" "$1"; then
+    debug "[IPv$family] $endpoint returned a non-address response"
+    return 1
+  fi
+  debug "[IPv$family] $1 from $host ($transport, $3 ms)"
+  printf '%s %s %s %s %s\n' "$1" "$host" "$2" "$3" "$transport"
 }
+
+try_endpoint() (
+  endpoint="$1" host="$2" lookup_mode="$3"
+  debug "[IPv$family] Trying $endpoint ($host; $transport)"
+  case "$transport" in
+    curl|wget) fetch_http ;;
+    dig|nslookup) fetch_dns ;;
+  esac
+)
 
 query() (
   family="$1"
   source_list="$(sources)"
-  # Keep loops in this subshell rather than depending on pipeline exit
-  # status or on a particular shell's pipeline variable semantics.
-  while read -r endpoint host extra; do
-    case "$endpoint" in ''|\#*) continue ;; esac
-    [ -n "$host" ] && [ -z "$extra" ] || continue
-    case "$endpoint" in *:*) endpoint_family=6 ;; *) endpoint_family=4 ;; esac
-    [ "$endpoint_family" = "$family" ] || continue
-    address_like "$family" "$endpoint" || continue
-    try_endpoint "$family" "$endpoint" "$host" direct && return 0
-  done <<EOF
+  # Prefer HTTP observations; DNS can be intercepted by intermediate
+  # resolvers. Try each available client only for its own protocol.
+  for transport in $available_transports; do
+    case "$transport" in curl|wget) wanted_protocol=http ;; *) wanted_protocol=dns ;; esac
+    while read -r endpoint host protocol extra; do
+      case "$endpoint" in ''|\#*) continue ;; esac
+      [ -n "$host" ] && [ -z "$extra" ] || continue
+      [ "${protocol:-http}" = "$wanted_protocol" ] || continue
+      address_like "$family" "$endpoint" || continue
+      try_endpoint "$endpoint" "$host" direct && return 0
+    done <<EOF
 $source_list
 EOF
+  done
   [ "$dns_fallback" = 1 ] || return 1
-  hostnames="$(printf '%s\n' "$source_list" | awk 'NF == 2 && $1 !~ /^#/ && !seen[$2]++ {print $2}')"
-  while read -r host; do
-    [ -n "$host" ] || continue
-    try_endpoint "$family" "$host" "$host" dns && return 0
-  done <<EOF
+  hostnames="$(printf '%s\n' "$source_list" | awk 'NF>=2 && NF<=3 && $1 !~ /^#/ && (NF==2 || $3=="http") && !seen[$2]++ {print $2}')"
+  for transport in $available_transports; do
+    case "$transport" in curl|wget) ;; *) continue ;; esac
+    while read -r host; do
+      [ -n "$host" ] || continue
+      try_endpoint "$host" "$host" hostname && return 0
+    done <<EOF
 $hostnames
 EOF
+  done
   return 1
 )
 
@@ -162,7 +204,8 @@ field() {
 ipinfo() (
   command -v jq >/dev/null 2>&1 || return 0
   url="https://ipinfo.io/$1/json"
-  if [ "$client" = curl ]; then
+  [ -n "$http_client" ] || return 0
+  if [ "$http_client" = curl ]; then
     set -- curl -q -fsS --max-time 3 --noproxy '*'
     [ -z "${IPINFO_TOKEN:-}" ] || set -- "$@" -H "Authorization: Bearer $IPINFO_TOKEN"
   else
@@ -179,7 +222,7 @@ ipinfo() (
 )
 
 diagnostics() {
-  family="$1" address="$2" host="$3" endpoint="$4" elapsed="$5"
+  family="$1" address="$2" host="$3" endpoint="$4" elapsed="$5" transport="$6"
   routing="$(egress "$family" "$endpoint")"
   read -r device local_address gateway <<EOF
 $routing
@@ -193,6 +236,8 @@ EOF
   [ "$verbosity" -ge 2 ] || return 0
   field 'Lookup service' "$host"
   field 'Lookup endpoint' "$endpoint"
+  field Transport "$transport"
+  case "$transport" in dig|nslookup) field Note 'DNS observation; interception may affect result' ;; esac
   [ "$elapsed" = - ] || field 'Response time' "$elapsed ms"
   info="$(ipinfo "$address")"
   if [ -n "$info" ]; then
@@ -224,7 +269,7 @@ usage() {
   cat <<'HELP'
 Usage: myip [-4] [-6] [-v|-vv] [--debug] [--timeout SECONDS] [--dns-fallback]
 
-Print the public IPv4 address without DNS, TLS or proxies.
+Print the public IPv4 address without relying on system DNS, TLS or proxies.
   -4, -6         Select address families
   -v             Routing diagnostics; defaults to both families
   -vv            Also show lookup, DNS and optional IPInfo details
@@ -232,8 +277,8 @@ Print the public IPv4 address without DNS, TLS or proxies.
   --timeout N    Per-attempt timeout in seconds (default 1)
   --dns-fallback Permit hostname lookup only after literal IPs fail
 
-MYIP_SOURCE overrides the default sources: one IP and HTTP hostname
-per line. IPINFO_TOKEN optionally authenticates IPInfo requests.
+MYIP_SOURCE overrides the default sources: IP HOST [http|dns] per line.
+Direct DNS queries use literal resolver addresses, without system DNS. IPINFO_TOKEN optionally authenticates IPInfo requests.
 HELP
 }
 
@@ -260,18 +305,22 @@ if [ "$ipv4$ipv6" = 00 ]; then
   ipv4=1
   [ "$verbosity" -eq 0 ] || ipv6=1
 fi
-if command -v curl >/dev/null 2>&1; then
-  client=curl
-elif command -v wget >/dev/null 2>&1; then
-  client=wget
-  wget_no_config= wget_redirect_option= wget_family_supported=0
-  wget_help="$(wget --help 2>&1)"
-  if printf '%s\n' "$wget_help" | grep -q -- '--no-config'; then wget_no_config=--no-config; fi
-  if printf '%s\n' "$wget_help" | grep -q -- '--max-redirect'; then wget_redirect_option=--max-redirect=0; fi
-  if printf '%s\n' "$wget_help" | grep -q -- '--inet4-only'; then wget_family_supported=1; fi
-else
-  printf 'myip: needs curl or wget\n' >&2
+available_transports= http_client=
+for transport in curl wget dig nslookup; do
+  command -v "$transport" >/dev/null 2>&1 || continue
+  available_transports="$available_transports $transport"
+  case "$transport" in curl|wget) http_client="${http_client:-$transport}" ;; esac
+done
+if [ -z "$available_transports" ]; then
+  printf 'myip: needs curl, wget, dig or nslookup\n' >&2
   exit 1
+fi
+wget_no_config= wget_redirect_option= wget_family_supported=0
+if command -v wget >/dev/null 2>&1; then
+  wget_help="$(wget --help 2>&1)"
+  case "$wget_help" in *--no-config*) wget_no_config=--no-config ;; esac
+  case "$wget_help" in *--max-redirect*) wget_redirect_option=--max-redirect=0 ;; esac
+  case "$wget_help" in *--inet4-only*) wget_family_supported=1 ;; esac
 fi
 
 result_code=1
@@ -287,13 +336,13 @@ for family in 4 6; do
     continue
   fi
   result_code=0
-  read -r address host endpoint elapsed <<EOF
+  read -r address host endpoint elapsed transport <<EOF
 $result
 EOF
   if [ "$verbosity" -eq 0 ]; then
     printf '%s\n' "$address"
   else
-    diagnostics "$family" "$address" "$host" "$endpoint" "$elapsed"
+    diagnostics "$family" "$address" "$host" "$endpoint" "$elapsed" "$transport"
   fi
 done
 [ "$verbosity" -lt 2 ] || environment_details
