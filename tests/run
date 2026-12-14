@@ -386,6 +386,45 @@ if bash bin/shellrc tools unexpected >"$test_root/current.log" 2>&1; then
 fi
 pass "shellrc tools rejects unexpected arguments"
 
+# Standalone myip: exercise direct lookup and optional DNS with fake clients.
+(
+  mkdir -p "$test_root/myip-tools"
+  cat > "$test_root/myip-tools/curl" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "$*" >> "$MYIP_TEST_LOG"
+case "$*" in
+  *https://ipinfo.io/*) printf '{"org":"Example ISP"}\n'; exit 0 ;;
+  *http://192.0.2.1/*) printf 'error\n192.0.2.1 0.001 200\n'; exit 0 ;;
+  *http://192.0.2.2/*) printf '203.0.113.9\n192.0.2.2 0.012 200\n'; exit 0 ;;
+  *'http://[2001:db8::1]/'*) printf '2001:db8::9\n2001:db8::1 0.023 200\n'; exit 0 ;;
+  *http://example.test/*) printf '203.0.113.10\n192.0.2.3 0.045 200\n'; exit 0 ;;
+esac
+exit 7
+MOCK
+  cat > "$test_root/myip-tools/ip" <<'MOCK'
+#!/bin/sh
+printf '192.0.2.2 via 192.168.1.1 dev eth0 src 192.168.1.2\n'
+MOCK
+  chmod +x "$test_root/myip-tools/"*
+  export PATH="$test_root/myip-tools:$PATH"
+  export MYIP_TEST_LOG="$test_root/myip-requests"
+  export MYIP_SOURCE=$'192.0.2.1 example.test\n192.0.2.2 backup.test\n2001:db8::1 ipv6.test'
+  result="$(sh bin/myip --debug 2>"$test_root/myip-debug")" || exit 1
+  [[ "$result" = 203.0.113.9 ]] || exit 1
+  grep -q 'non-address response' "$test_root/myip-debug" || exit 1
+  result="$(sh bin/myip -4 -4 -6)" || exit 1
+  [[ "$result" = $'203.0.113.9\n2001:db8::9' ]] || exit 1
+  result="$(sh bin/myip -4 -v)" || exit 1
+  grep -q 'Private address / NAT likely' <<< "$result" || exit 1
+  if grep -q 'ipinfo.io' "$MYIP_TEST_LOG"; then exit 1; fi
+  export MYIP_SOURCE='192.0.2.1 example.test'
+  if sh bin/myip >/dev/null 2>&1; then exit 1; fi
+  result="$(sh bin/myip --dns-fallback)" || exit 1
+  [[ "$result" = 203.0.113.10 ]] || exit 1
+  if sh bin/myip --timeout 0 >/dev/null 2>&1; then exit 1; fi
+) || fail "Standalone myip lookup and diagnostics"
+pass "myip direct fallback, IPv6, verbosity and explicit DNS fallback"
+
 # Completion canonicalizes current-project containers to service names.
 (
   _shellrc_default_alias() { :; }

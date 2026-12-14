@@ -25,10 +25,17 @@ fetch() {
     curl -q "-$1" -fsS --max-time "$timeout" --noproxy '*' \
       -H "Host: $3" -w '\n%{remote_ip} %{time_total} %{http_code}\n' "$2"
   else
+    wget_family_option="-$1"
+    if [ "$wget_family_supported" = 0 ]; then
+      [ "$lookup_mode" != dns ] || return 1
+      wget_family_option=
+    fi
     # GNU wget and BusyBox differ in supported options. WGETRC=/dev/null
     # also suppresses the user's startup file on older GNU versions.
-    WGETRC=/dev/null wget "-$1" $wget_no_config -q -T "$timeout" -t 1 \
-      --max-redirect=0 --no-proxy -O - --header="Host: $3" "$2"
+    # Without a redirect-disable option we cannot guarantee literal-only HTTP.
+    [ -n "$wget_redirect_option" ] || return 1
+    WGETRC=/dev/null wget $wget_family_option $wget_no_config -q -T "$timeout" -t 1 \
+      ${wget_redirect_option:-} --no-proxy -O - --header="Host: $3" "$2"
   fi
 }
 
@@ -257,8 +264,11 @@ if command -v curl >/dev/null 2>&1; then
   client=curl
 elif command -v wget >/dev/null 2>&1; then
   client=wget
-  wget_no_config=
-  if wget --help 2>&1 | grep -q -- '--no-config'; then wget_no_config=--no-config; fi
+  wget_no_config= wget_redirect_option= wget_family_supported=0
+  wget_help="$(wget --help 2>&1)"
+  if printf '%s\n' "$wget_help" | grep -q -- '--no-config'; then wget_no_config=--no-config; fi
+  if printf '%s\n' "$wget_help" | grep -q -- '--max-redirect'; then wget_redirect_option=--max-redirect=0; fi
+  if printf '%s\n' "$wget_help" | grep -q -- '--inet4-only'; then wget_family_supported=1; fi
 else
   printf 'myip: needs curl or wget\n' >&2
   exit 1
