@@ -4,6 +4,11 @@ dk() {
   case "${1:-}" in
     -h|--help) printf 'Usage: dk [sh|ex|fsi|fse|DOCKER_COMMAND] ...\n' ;;
     sh|ex|fsi|fse) local action="$1"; shift; "dk$action" "$@" ;;
+    volume)
+      case "${2:-}" in
+        clone|shell|inspect-files|export|import) shift; _docker_helpers_volume "$@" ;;
+        *) docker "$@" ;;
+      esac ;;
     *) docker "$@" ;;
   esac
 }
@@ -287,7 +292,7 @@ dcfse() {
 
 docker-helper() {
   case "${1:-}" in
-    ''|-h|--help|help) printf 'Usage: docker-helper volume clone SOURCE DESTINATION\n'; return 0 ;;
+    ''|-h|--help|help) printf 'Usage: docker-helper volume {clone|shell|inspect-files|export|import} ...\n'; return 0 ;;
     volume) shift; _docker_helpers_volume "$@" ;;
     *) printf 'Unknown docker-helper command: %s\n' "$1" >&2; return 2 ;;
   esac
@@ -297,6 +302,7 @@ _docker_helpers_volume() {
   case "${1:-}" in
     ''|-h|--help|help) printf 'Usage: docker-helper volume clone SOURCE DESTINATION\n'; return 0 ;;
     clone) shift; _docker_helpers_volume_clone "$@" ;;
+    shell|inspect-files|export|import) local action="$1"; shift; _shellrc_docker_volume_operation "$action" "$@" ;;
     *) printf 'Unknown volume command: %s\n' "$1" >&2; return 2 ;;
   esac
 }
@@ -334,6 +340,53 @@ _docker_helpers_volume_clone() {
     return 1
   fi
   printf 'Cloned %s into %s\n' "$source_volume" "$destination_volume"
+}
+
+# Volume inspection is read-only by default. Archive output goes to stdout.
+# Import requires a new volume, and deliberately retains partial data on failure.
+_shellrc_docker_volume_operation() {
+  local action="$1" volume image="${SHELLRC_DOCKER_CLONE_IMAGE:-alpine}" mount_mode=readonly
+  local -a terminal_options=()
+  shift
+  if [ "$action" = shell ] && [ "${1:-}" = --write ]; then
+    mount_mode=
+    shift
+  fi
+  if [ "$#" -ne 1 ]; then
+    printf 'Usage: dk volume %s [--write (shell only)] VOLUME\n' "$action" >&2
+    return 2
+  fi
+  volume="$1"
+  case "$volume" in
+    ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9_.-]*) printf 'Invalid volume name: %s\n' "$volume" >&2; return 2 ;;
+  esac
+  local mount="type=volume,src=$volume,dst=/volume,volume-nocopy"
+  if [ "$action" = import ]; then
+    local volumes
+    volumes="$(docker volume ls --quiet)" || return
+    if printf '%s\n' "$volumes" | grep -Fxq -- "$volume"; then
+      printf 'Destination volume already exists: %s\n' "$volume" >&2
+      return 1
+    fi
+    docker volume create "$volume" >/dev/null || return
+    if ! docker run --rm -i --network none --mount "$mount" "$image" tar -xpf - -C /volume; then
+      printf 'Import failed; destination may contain partial data: %s\n' "$volume" >&2
+      return 1
+    fi
+    return 0
+  fi
+  docker volume inspect "$volume" >/dev/null || return
+  [ -z "$mount_mode" ] || mount="$mount,$mount_mode"
+  case "$action" in
+    shell)
+      terminal_options=(-i)
+      if [ -t 0 ] && [ -t 1 ]; then terminal_options+=(-t); fi
+      docker run --rm "${terminal_options[@]}" --network none --mount "$mount" -w /volume "$image" sh ;;
+    inspect-files)
+      (set -o pipefail; docker run --rm --network none --mount "$mount" "$image" tar -cf - -C /volume . | tar -tf -) ;;
+    export)
+      docker run --rm --network none --mount "$mount" "$image" tar -cf - -C /volume . ;;
+  esac
 }
 
 # Bash completion; keep any completion already configured by the user.
