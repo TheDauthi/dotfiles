@@ -417,7 +417,8 @@ MOCK
   result="$(PATH="$test_root/myip-tools" /bin/sh bin/myip -4 -4 -6)" || exit 1
   [[ "$result" = $'203.0.113.9\n2001:db8::9' ]] || exit 1
   result="$(PATH="$test_root/myip-tools" /bin/sh bin/myip -4 -v)" || exit 1
-  grep -Eq '^v4[[:space:]]+203\.0\.113\.9[[:space:]]+private[[:space:]]+eth0[[:space:]]+192\.168\.1\.2
+  grep -Eq '^v4[[:space:]]+203\.0\.113\.9[[:space:]]+private[[:space:]]+eth0[[:space:]]+192\.168\.1\.2$' <<< "$result" || exit 1
+  if grep -q '192.168.1.1' <<< "$result"; then exit 1; fi
   if grep -q 'ipinfo.io' "$MYIP_TEST_LOG"; then exit 1; fi
   export MYIP_SOURCE='192.0.2.4 empty.test'
   if PATH="$test_root/myip-tools" /bin/sh bin/myip >/dev/null 2>&1; then exit 1; fi

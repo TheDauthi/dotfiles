@@ -58,7 +58,7 @@ looks_like_address() {
 
 # --- Network transports ------------------------------------------------
 #
-# Each transport accepts a family, endpoint and hostname. It returns
+# Each transport accepts a family, endpoint and hostname and returns
 # the observed public address. The literal endpoint is already known.
 # The caller validates the address and adds the service and client names.
 
@@ -348,7 +348,7 @@ $routing
 EOF
 
   relationship="$(address_relationship "$local_address" "$address")"
-  printf 'v%s  %-39s  %-7s' "$family" "$address" "$relationship"
+  printf 'v%s  %-15s  %-7s' "$family" "$address" "$relationship"
 
   [ "$device" = - ] || printf '  %s' "$device"
   [ "$local_address" = - ] || printf '  %s' "$local_address"
