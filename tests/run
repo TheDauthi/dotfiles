@@ -1308,7 +1308,7 @@ for shell in bash zsh; do
     alias GET="custom-get"
     alias dkl="custom-docker"
     source "$HOME/.shellrc/shellrc.d/65-date-aliases.sh"
-    source "$HOME/.shellrc/shellrc.d/70-docker-aliases.sh"
+    source "$HOME/.shellrc/shellrc.d/70-docker.sh"
     source "$HOME/.shellrc/shellrc.d/81-http-aliases.sh"
     alias dt | command grep -q custom-date || exit 1
     alias dkl | command grep -q custom-docker || exit 1
