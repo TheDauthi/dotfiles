@@ -389,22 +389,29 @@ _shellrc_docker_volume_operation() {
   esac
 }
 
-# Bash completion; keep any completion already configured by the user.
-_docker-helper() {
-  local current="${COMP_WORDS[COMP_CWORD]}" volumes
-  COMPREPLY=()
-  case "$COMP_CWORD" in
-    1) COMPREPLY=($(compgen -W 'volume help' -- "$current")) ;;
-    2) [ "${COMP_WORDS[1]}" != volume ] || COMPREPLY=($(compgen -W 'clone help' -- "$current")) ;;
-    3)
-      [ "${COMP_WORDS[1]}" = volume ] && [ "${COMP_WORDS[2]}" = clone ] || return 0
-      volumes="$(docker volume ls --quiet)" || return
-      COMPREPLY=($(compgen -W "$volumes" -- "$current"))
-      ;;
-  esac
+# Shared lazy completion data. No Docker calls at startup.
+_shellrc_docker_completion_targets() {
+  local scope="$1" state="$2"
+  if [ "$scope" = docker ] || [ "$scope" = auto ]; then
+    if [ "$state" = all ]; then
+      docker ps -a --format '{{.Names}}' 2>/dev/null
+    else
+      docker ps --format '{{.Names}}' 2>/dev/null
+      docker ps --format '{{.Image}}' 2>/dev/null
+    fi
+  fi
+  if [ "$scope" = compose ] || [ "$scope" = auto ]; then
+    docker compose config --services 2>/dev/null
+  fi
   return 0
 }
 
-if [ -n "${BASH_VERSION:-}" ] && command -v complete >/dev/null 2>&1; then
-  complete -p docker-helper >/dev/null 2>&1 || complete -F _docker-helper docker-helper
-fi
+_shellrc_docker_completion_commands() {
+  local scope="$1"
+  printf '%s\n' sh ex fsi fse
+  if [ "$scope" = compose ]; then
+    docker compose --help 2>/dev/null
+  else
+    docker --help 2>/dev/null
+  fi | awk '/^  [a-z][a-z0-9-]*  / {print $1}'
+}
