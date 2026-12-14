@@ -305,6 +305,7 @@ if [ "$ipv4$ipv6" = 00 ]; then
   ipv4=1
   [ "$verbosity" -eq 0 ] || ipv6=1
 fi
+export LC_ALL=C
 available_transports= http_client=
 for transport in curl wget dig nslookup; do
   command -v "$transport" >/dev/null 2>&1 || continue
